@@ -1,7 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { fetchScoreboardForDate, formatDateParam } from '../services/espnApi';
+import { formatDateParam } from '../services/espnApi';
+import {
+  ApiKeyConfig,
+  fetchMatchesUnified,
+  getDefaultApiConfig,
+} from '../services/sportsProvider';
 import {
   ChatMessage,
   CouponPick,
@@ -29,6 +34,9 @@ interface TribunState {
   searchQuery: string;
 
   // Live API Data
+  apiConfig: ApiKeyConfig;
+  activeSourceLabel: string;
+  apiWarning: string | null;
   matches: Match[];
   matchCache: Record<string, Match>;
   isLoadingMatches: boolean;
@@ -61,6 +69,7 @@ interface TribunState {
   setFilterMode: (mode: MainFilterMode) => void;
   setSearchQuery: (q: string) => void;
 
+  updateApiConfig: (patch: Partial<ApiKeyConfig>) => void;
   loadMatches: (opts?: { silent?: boolean }) => Promise<void>;
 
   toggleFavoriteMatch: (match: Match) => void;
@@ -102,6 +111,9 @@ export const useTribunStore = create<TribunState>()(
       filterMode: 'all',
       searchQuery: '',
 
+      apiConfig: getDefaultApiConfig(),
+      activeSourceLabel: 'Ücretsiz Canlı Akış (ESPN)',
+      apiWarning: null,
       matches: [],
       matchCache: {},
       isLoadingMatches: false,
@@ -163,9 +175,24 @@ export const useTribunStore = create<TribunState>()(
 
       setSearchQuery: (searchQuery) => set({ searchQuery }),
 
+      updateApiConfig: (patch) => {
+        set((s) => ({
+          apiConfig: { ...s.apiConfig, ...patch },
+          apiWarning: null,
+        }));
+      },
+
       loadMatches: async (opts) => {
         const silent = Boolean(opts?.silent);
-        const { selectedSport, selectedDateIso, matches: prevMatches, favoriteMatchIds, favoriteTeams, notificationPrefs } = get();
+        const {
+          apiConfig,
+          selectedSport,
+          selectedDateIso,
+          matches: prevMatches,
+          favoriteMatchIds,
+          favoriteTeams,
+          notificationPrefs,
+        } = get();
 
         if (!silent) {
           set({
@@ -177,7 +204,11 @@ export const useTribunStore = create<TribunState>()(
 
         try {
           const dt = isoToDate(selectedDateIso);
-          const fresh = await fetchScoreboardForDate(selectedSport, dt);
+          const { matches: fresh, activeSourceLabel, warning } = await fetchMatchesUnified(
+            selectedSport,
+            dt,
+            apiConfig
+          );
 
           // Compare scores against previous snapshot for real live goal alerts
           const prevMap = new Map(prevMatches.map((m) => [m.id, m]));
@@ -229,6 +260,8 @@ export const useTribunStore = create<TribunState>()(
             return {
               matches: annotated,
               matchCache: nextCache,
+              activeSourceLabel,
+              apiWarning: warning ?? null,
               isLoadingMatches: false,
               isRefreshing: false,
               fetchError: null,
@@ -379,6 +412,7 @@ export const useTribunStore = create<TribunState>()(
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
         themeMode: s.themeMode,
+        apiConfig: s.apiConfig,
         favoriteMatchIds: s.favoriteMatchIds,
         favoriteTeams: s.favoriteTeams,
         placedCoupons: s.placedCoupons,

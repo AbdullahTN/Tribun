@@ -13,7 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TeamBadge } from '../../src/components/TeamBadge';
-import { ALL_STANDINGS_LEAGUES, fetchLeagueStandings } from '../../src/services/espnApi';
+import { ALL_STANDINGS_LEAGUES } from '../../src/services/espnApi';
+import { fetchStandingsUnified } from '../../src/services/sportsProvider';
 import { useTribunStore } from '../../src/store/useTribunStore';
 import { getTheme, TabularNum } from '../../src/theme/mackolikTheme';
 import { StandingsRow } from '../../src/types/sports';
@@ -23,6 +24,7 @@ export default function LiglerScreen() {
   const params = useLocalSearchParams<{ league?: string }>();
   const themeMode = useTribunStore((s) => s.themeMode);
   const theme = getTheme(themeMode);
+  const apiConfig = useTribunStore((s) => s.apiConfig);
 
   const [selectedSlug, setSelectedSlug] = useState(ALL_STANDINGS_LEAGUES[0].slug);
 
@@ -37,8 +39,8 @@ export default function LiglerScreen() {
   const isBasketball = activeLeague.sport === 'basketball';
 
   const { data, isLoading, isRefetching, error, refetch } = useQuery({
-    queryKey: ['standings', selectedSlug],
-    queryFn: () => fetchLeagueStandings(selectedSlug),
+    queryKey: ['standings', selectedSlug, apiConfig.provider],
+    queryFn: () => fetchStandingsUnified(selectedSlug, apiConfig),
   });
 
   const getZoneColor = (zone?: StandingsRow['zone']) => {

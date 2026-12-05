@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PitchLineup } from '../../src/components/PitchLineup';
 import { TeamBadge } from '../../src/components/TeamBadge';
-import { fetchMatchDetail } from '../../src/services/espnApi';
+import { fetchMatchDetailUnified } from '../../src/services/sportsProvider';
 import { useTribunStore } from '../../src/store/useTribunStore';
 import { getTheme, TabularNum } from '../../src/theme/mackolikTheme';
 import { MatchEvent } from '../../src/types/sports';
@@ -58,6 +58,7 @@ export default function MackolikMatchDetailScreen() {
 
   const themeMode = useTribunStore((s) => s.themeMode);
   const theme = getTheme(themeMode);
+  const apiConfig = useTribunStore((s) => s.apiConfig);
 
   const match = useTribunStore(
     (s) => s.matches.find((m) => m.id === id) ?? s.matchCache[String(id)]
@@ -85,8 +86,8 @@ export default function MackolikMatchDetailScreen() {
     isLoading,
     refetch,
   } = useQuery({
-    queryKey: ['match-detail', match?.leagueSlug, match?.id],
-    queryFn: () => fetchMatchDetail(match!.leagueSlug, match!.id, match!.home.id),
+    queryKey: ['match-detail', match?.leagueSlug, match?.id, apiConfig.provider],
+    queryFn: () => fetchMatchDetailUnified(match!.leagueSlug, match!.id, match!.home.id, apiConfig),
     enabled: Boolean(match && match.sport !== 'tennis'),
     refetchInterval: match?.status === 'LIVE' ? 20_000 : false,
   });

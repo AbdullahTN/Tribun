@@ -63,6 +63,8 @@ export default function MackolikLiveScoresScreen() {
   const isRefreshing = useTribunStore((s) => s.isRefreshing);
   const fetchError = useTribunStore((s) => s.fetchError);
   const lastUpdatedText = useTribunStore((s) => s.lastUpdatedText);
+  const activeSourceLabel = useTribunStore((s) => s.activeSourceLabel);
+  const apiWarning = useTribunStore((s) => s.apiWarning);
   const favoriteMatchIds = useTribunStore((s) => s.favoriteMatchIds);
   const favoriteTeams = useTribunStore((s) => s.favoriteTeams);
   const couponSlip = useTribunStore((s) => s.couponSlip);
@@ -434,10 +436,18 @@ export default function MackolikLiveScoresScreen() {
           })
         )}
 
+        {apiWarning ? (
+          <View style={[styles.footerInfo, { paddingHorizontal: 14 }]}>
+            <Text style={[styles.footerText, { color: theme.orange, textAlign: 'center' }]}>
+              ⚠ {apiWarning}
+            </Text>
+          </View>
+        ) : null}
+
         {lastUpdatedText ? (
           <View style={styles.footerInfo}>
             <Text style={[styles.footerText, { color: theme.textMuted }, TabularNum]}>
-              Canlı güncelleme aktif (20 sn) · Son veri: {lastUpdatedText}
+              Kaynak: {activeSourceLabel} · Son veri: {lastUpdatedText}
             </Text>
           </View>
         ) : null}
