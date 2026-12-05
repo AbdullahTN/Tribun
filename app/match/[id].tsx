@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,49 +16,56 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PitchLineup } from '../../src/components/PitchLineup';
 import { TeamBadge } from '../../src/components/TeamBadge';
+import { fetchMatchDetail } from '../../src/services/espnApi';
 import { useTribunStore } from '../../src/store/useTribunStore';
-import { Colors, Radius, TabularNumStyle } from '../../src/theme/tokens';
+import { getTheme, TabularNum } from '../../src/theme/mackolikTheme';
 import { MatchEvent } from '../../src/types/sports';
 
-type DetailTab = 'summary' | 'stats' | 'lineups' | 'odds' | 'tribun';
+type DetailTab = 'detay' | 'istatistik' | 'kadro' | 'puan' | 'iddaa' | 'forum';
 
 const TABS: { key: DetailTab; label: string }[] = [
-  { key: 'summary', label: 'Özet' },
-  { key: 'stats', label: 'İstatistik' },
-  { key: 'lineups', label: 'Kadro' },
-  { key: 'odds', label: 'Oranlar' },
-  { key: 'tribun', label: 'Tribün' },
+  { key: 'detay', label: 'Detay' },
+  { key: 'istatistik', label: 'İstatistik' },
+  { key: 'kadro', label: 'Kadro' },
+  { key: 'puan', label: 'Puan Durumu' },
+  { key: 'iddaa', label: 'İddaa' },
+  { key: 'forum', label: 'Forum' },
 ];
 
 function getEventIcon(type: MatchEvent['type']) {
   switch (type) {
     case 'goal':
       return '⚽';
+    case 'penalty':
+      return '⚽ (P)';
+    case 'own_goal':
+      return '⚽ (KK)';
     case 'yellow':
       return '🟨';
     case 'red':
       return '🟥';
     case 'sub':
       return '🔄';
-    case 'three_pt':
-      return '🏀';
-    case 'dunk':
-      return '💥';
-    case 'ace':
-      return '🎾';
-    case 'break':
-      return '⚡';
+    default:
+      return '•';
   }
 }
 
-export default function MatchDetailScreen() {
+export default function MackolikMatchDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const match = useTribunStore((s) => s.matches.find((m) => m.id === id));
+  const themeMode = useTribunStore((s) => s.themeMode);
+  const theme = getTheme(themeMode);
+
+  const match = useTribunStore(
+    (s) => s.matches.find((m) => m.id === id) ?? s.matchCache[String(id)]
+  );
   const favoriteMatchIds = useTribunStore((s) => s.favoriteMatchIds);
+  const favoriteTeams = useTribunStore((s) => s.favoriteTeams);
   const toggleFavoriteMatch = useTribunStore((s) => s.toggleFavoriteMatch);
+  const toggleFavoriteTeam = useTribunStore((s) => s.toggleFavoriteTeam);
   const couponSlip = useTribunStore((s) => s.couponSlip);
   const toggleCouponPick = useTribunStore((s) => s.toggleCouponPick);
   const chatMessages = useTribunStore((s) => s.chatMessages);
@@ -66,11 +74,22 @@ export default function MatchDetailScreen() {
   const predictions = useTribunStore((s) => s.predictions);
   const submitPrediction = useTribunStore((s) => s.submitPrediction);
 
-  const [activeTab, setActiveTab] = useState<DetailTab>('summary');
+  const [activeTab, setActiveTab] = useState<DetailTab>('detay');
   const [chatText, setChatText] = useState('');
   const [teamTag, setTeamTag] = useState<string | undefined>(undefined);
-  const [predHome, setPredHome] = useState(2);
+  const [predHome, setPredHome] = useState(1);
   const [predAway, setPredAway] = useState(1);
+
+  const {
+    data: detail,
+    isLoading,
+    refetch,
+  } = useQuery({
+    queryKey: ['match-detail', match?.leagueSlug, match?.id],
+    queryFn: () => fetchMatchDetail(match!.leagueSlug, match!.id, match!.home.id),
+    enabled: Boolean(match && match.sport !== 'tennis'),
+    refetchInterval: match?.status === 'LIVE' ? 20_000 : false,
+  });
 
   const matchMessages = useMemo(
     () => chatMessages.filter((c) => c.matchId === id),
@@ -79,28 +98,34 @@ export default function MatchDetailScreen() {
 
   if (!match) {
     return (
-      <View style={[styles.centerFallback, { paddingTop: insets.top }]}>
-        <Text style={styles.fallbackText}>Maç bulunamadı.</Text>
-        <Pressable onPress={() => router.back()} style={styles.backFallbackBtn}>
-          <Text style={styles.backFallbackText}>Geri Dön</Text>
+      <View style={[styles.fallback, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
+        <Text style={{ color: theme.textPrimary, fontSize: 15, fontWeight: '800' }}>
+          Maç bilgisi bulunamadı.
+        </Text>
+        <Pressable
+          onPress={() => router.back()}
+          style={[styles.backBtnFallback, { backgroundColor: theme.headerBg }]}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Geri Dön</Text>
         </Pressable>
       </View>
     );
   }
 
   const isFav = favoriteMatchIds.includes(match.id);
+  const isHomeFollowed = favoriteTeams.some((t) => t.id === match.home.id);
+  const isAwayFollowed = favoriteTeams.some((t) => t.id === match.away.id);
   const isLive = match.status === 'LIVE';
+  const effectiveOdds = detail?.odds ?? match.odds;
   const myPred = predictions[match.id];
 
-  const isOddSelected = (marketLabel: string, selection: string) =>
+  const isOddSelected = (market: string, sel: string) =>
     couponSlip.some(
-      (p) =>
-        p.matchId === match.id &&
-        p.marketLabel === marketLabel &&
-        p.selection === selection
+      (p) => p.matchId === match.id && p.marketLabel === market && p.selection === sel
     );
 
-  const handlePickOdd = (marketLabel: string, selection: string, odd: number) => {
+  const pickOdd = (marketLabel: string, selection: string, odd?: number) => {
+    if (!odd) return;
     toggleCouponPick({
       matchId: match.id,
       matchLabel: `${match.home.name} - ${match.away.name}`,
@@ -113,122 +138,96 @@ export default function MatchDetailScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { backgroundColor: theme.bg }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Hero iOS Scoreboard */}
-      <LinearGradient
-        colors={['#132238', '#0A0F1A']}
-        style={[styles.hero, { paddingTop: insets.top + 6 }]}
-      >
-        {/* Top Nav Row */}
+      {/* Classic Maçkolik Navy Match Header */}
+      <View style={[styles.hero, { backgroundColor: theme.headerBg, paddingTop: insets.top + 6 }]}>
         <View style={styles.navBar}>
-          <Pressable onPress={() => router.back()} style={styles.navBtn}>
-            <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
+          <Pressable onPress={() => router.back()} style={styles.navIconBtn}>
+            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
           </Pressable>
           <View style={styles.navCenter}>
             <Text style={styles.navLeague} numberOfLines={1}>
               {match.leagueFlag} {match.leagueName}
             </Text>
-            <Text style={styles.navVenue} numberOfLines={1}>
-              {match.venue}
-            </Text>
+            {(detail?.venue || match.venue) && (
+              <Text style={styles.navVenue} numberOfLines={1}>
+                {detail?.venue || match.venue}
+                {detail?.referee ? ` · Hakem: ${detail.referee}` : ''}
+              </Text>
+            )}
           </View>
-          <Pressable
-            onPress={() => toggleFavoriteMatch(match.id)}
-            style={styles.navBtn}
-          >
+          <Pressable onPress={() => toggleFavoriteMatch(match)} style={styles.navIconBtn}>
             <Ionicons
               name={isFav ? 'star' : 'star-outline'}
               size={20}
-              color={isFav ? Colors.gold : Colors.textPrimary}
+              color={isFav ? theme.yellow : '#FFFFFF'}
             />
           </Pressable>
         </View>
 
-        {/* Teams & Score */}
+        {/* Scoreboard */}
         <View style={styles.scoreboard}>
-          <View style={styles.sbTeam}>
-            <TeamBadge team={match.home} size={50} />
+          <Pressable
+            onPress={() => toggleFavoriteTeam(match.home)}
+            style={styles.sbTeam}
+          >
+            <TeamBadge team={match.home} size={46} />
             <Text style={styles.sbTeamName} numberOfLines={2}>
               {match.home.name}
             </Text>
-            {match.home.form && (
-              <View style={styles.formRow}>
-                {match.home.form.map((f, idx) => (
-                  <View
-                    key={idx}
-                    style={[
-                      styles.formDot,
-                      f === 'G' && { backgroundColor: Colors.accent },
-                      f === 'B' && { backgroundColor: Colors.gold },
-                      f === 'M' && { backgroundColor: Colors.live },
-                    ]}
-                  >
-                    <Text style={styles.formChar}>{f}</Text>
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
+            <Text style={styles.followHint}>
+              {isHomeFollowed ? '★ Takipte' : '+ Takip Et'}
+            </Text>
+          </Pressable>
 
           <View style={styles.sbCenter}>
-            <View style={[styles.sbClockPill, isLive && styles.sbClockLive]}>
-              {isLive && <View style={styles.liveDot} />}
-              <Text style={[styles.sbClockText, isLive && { color: Colors.live }, TabularNumStyle]}>
-                {match.clockDisplay}
-              </Text>
+            <View
+              style={[
+                styles.sbClockPill,
+                { backgroundColor: isLive ? theme.red : theme.headerSurface },
+              ]}
+            >
+              <Text style={[styles.sbClockText, TabularNum]}>{match.clockDisplay}</Text>
             </View>
-            <Text style={[styles.sbScore, TabularNumStyle]}>
+            <Text style={[styles.sbScore, TabularNum]}>
               {match.status === 'NS' ? 'v' : `${match.homeScore} - ${match.awayScore}`}
             </Text>
-            {match.referee && (
-              <Text style={styles.sbRef} numberOfLines={1}>
-                Hakem: {match.referee}
-              </Text>
-            )}
+            {match.halfTimeScore ? (
+              <Text style={[styles.sbHalfTime, TabularNum]}>{match.halfTimeScore}</Text>
+            ) : null}
           </View>
 
-          <View style={styles.sbTeam}>
-            <TeamBadge team={match.away} size={50} />
+          <Pressable
+            onPress={() => toggleFavoriteTeam(match.away)}
+            style={styles.sbTeam}
+          >
+            <TeamBadge team={match.away} size={46} />
             <Text style={styles.sbTeamName} numberOfLines={2}>
               {match.away.name}
             </Text>
-            {match.away.form && (
-              <View style={styles.formRow}>
-                {match.away.form.map((f, idx) => (
-                  <View
-                    key={idx}
-                    style={[
-                      styles.formDot,
-                      f === 'G' && { backgroundColor: Colors.accent },
-                      f === 'B' && { backgroundColor: Colors.gold },
-                      f === 'M' && { backgroundColor: Colors.live },
-                    ]}
-                  >
-                    <Text style={styles.formChar}>{f}</Text>
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
+            <Text style={styles.followHint}>
+              {isAwayFollowed ? '★ Takipte' : '+ Takip Et'}
+            </Text>
+          </Pressable>
         </View>
 
-        {/* Period / Set Breakdown */}
+        {/* Period Scores for Basketball / Tennis */}
         {match.periodScores && match.periodScores.length > 0 && (
           <View style={styles.periodStrip}>
             {match.periodScores.map((p) => (
-              <View key={p.label} style={styles.periodCell}>
+              <View key={p.label} style={[styles.periodPill, { backgroundColor: theme.headerSurface }]}>
                 <Text style={styles.periodLabel}>{p.label}</Text>
-                <Text style={[styles.periodVal, TabularNumStyle]}>
-                  {p.home} - {p.away}
+                <Text style={[styles.periodVal, TabularNum]}>
+                  {p.home}-{p.away}
                 </Text>
               </View>
             ))}
           </View>
         )}
 
-        {/* Section Tabs */}
+        {/* Maçkolik Underline Tabs */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -240,98 +239,214 @@ export default function MatchDetailScreen() {
               <Pressable
                 key={t.key}
                 onPress={() => setActiveTab(t.key)}
-                style={[styles.tabBtn, active && styles.tabBtnActive]}
+                style={[
+                  styles.tabItem,
+                  active && { borderBottomColor: theme.green, borderBottomWidth: 3 },
+                ]}
               >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                <Text
+                  style={[
+                    styles.tabText,
+                    { color: active ? '#FFFFFF' : theme.headerMuted },
+                  ]}
+                >
                   {t.label}
-                  {t.key === 'tribun' ? ` (${matchMessages.length})` : ''}
+                  {t.key === 'forum' && matchMessages.length > 0 ? ` (${matchMessages.length})` : ''}
                 </Text>
               </Pressable>
             );
           })}
         </ScrollView>
-      </LinearGradient>
+      </View>
 
-      {/* Body Content */}
+      {/* Content */}
       <ScrollView
-        style={styles.body}
+        style={{ flex: 1 }}
         contentContainerStyle={styles.bodyContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* 1. SUMMARY / EVENTS */}
-        {activeTab === 'summary' && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Maç Olayları</Text>
-            {match.events.length === 0 ? (
-              <Text style={styles.mutedCenter}>Henüz önemli bir olay kaydedilmedi.</Text>
-            ) : (
-              match.events.map((ev) => {
-                const isHome = ev.side === 'home';
-                return (
-                  <View key={ev.id} style={styles.eventRow}>
-                    <View style={[styles.eventSide, { alignItems: 'flex-end' }]}>
-                      {isHome && (
-                        <>
-                          <Text style={styles.eventPlayer}>
-                            {ev.player} {getEventIcon(ev.type)}
+        {isLoading && activeTab !== 'forum' && activeTab !== 'iddaa' ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator size="large" color={theme.green} />
+            <Text style={{ color: theme.textSecondary, fontSize: 12.5 }}>
+              Canlı maç verileri yükleniyor...
+            </Text>
+          </View>
+        ) : null}
+
+        {/* 1. DETAY (REAL EVENTS + LAST 5 FORM) */}
+        {activeTab === 'detay' && !isLoading && (
+          <View style={{ gap: 10 }}>
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.cardHeaderRow}>
+                <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+                  Maç Olayları
+                </Text>
+                <Pressable onPress={() => refetch()} hitSlop={8}>
+                  <Ionicons name="refresh" size={16} color={theme.textMuted} />
+                </Pressable>
+              </View>
+
+              {!detail || detail.events.length === 0 ? (
+                <Text style={[styles.emptyMsg, { color: theme.textMuted }]}>
+                  Henüz kaydedilmiş gol, kart veya değişiklik yok.
+                </Text>
+              ) : (
+                detail.events.map((ev) => {
+                  const isHome = ev.side === 'home';
+                  return (
+                    <View
+                      key={ev.id}
+                      style={[styles.eventRow, { borderTopColor: theme.border }]}
+                    >
+                      <View style={[styles.eventSide, { alignItems: 'flex-end' }]}>
+                        {isHome && (
+                          <>
+                            <Text style={[styles.eventPlayer, { color: theme.textPrimary }]}>
+                              {ev.player} {getEventIcon(ev.type)}
+                            </Text>
+                            {ev.detail && (
+                              <Text style={[styles.eventSub, { color: theme.textMuted }]}>
+                                {ev.detail}
+                              </Text>
+                            )}
+                          </>
+                        )}
+                      </View>
+                      <View
+                        style={[
+                          styles.minPill,
+                          { backgroundColor: theme.surfaceAlt, borderColor: theme.borderStrong },
+                        ]}
+                      >
+                        <Text style={[styles.minText, { color: theme.textPrimary }, TabularNum]}>
+                          {ev.minute || '•'}
+                        </Text>
+                      </View>
+                      <View style={[styles.eventSide, { alignItems: 'flex-start' }]}>
+                        {!isHome && (
+                          <>
+                            <Text style={[styles.eventPlayer, { color: theme.textPrimary }]}>
+                              {getEventIcon(ev.type)} {ev.player}
+                            </Text>
+                            {ev.detail && (
+                              <Text style={[styles.eventSub, { color: theme.textMuted }]}>
+                                {ev.detail}
+                              </Text>
+                            )}
+                          </>
+                        )}
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+
+            {/* Real Last 5 Games Form */}
+            {detail && (detail.homeLastFive.length > 0 || detail.awayLastFive.length > 0) && (
+              <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <Text style={[styles.cardTitle, { color: theme.textPrimary, marginBottom: 10 }]}>
+                  Son 5 Maç Formu
+                </Text>
+
+                {[
+                  { team: match.home, games: detail.homeLastFive },
+                  { team: match.away, games: detail.awayLastFive },
+                ].map(({ team, games }) =>
+                  games.length > 0 ? (
+                    <View key={team.id} style={styles.formSection}>
+                      <View style={styles.formTeamHeader}>
+                        <TeamBadge team={team} size={18} />
+                        <Text style={[styles.formTeamName, { color: theme.textPrimary }]}>
+                          {team.name}
+                        </Text>
+                        <View style={styles.formBadges}>
+                          {games.map((g, i) => (
+                            <View
+                              key={i}
+                              style={[
+                                styles.formPill,
+                                {
+                                  backgroundColor:
+                                    g.result === 'G'
+                                      ? theme.green
+                                      : g.result === 'B'
+                                        ? theme.yellow
+                                        : theme.red,
+                                },
+                              ]}
+                            >
+                              <Text style={styles.formPillText}>{g.result}</Text>
+                            </View>
+                          ))}
+                        </View>
+                      </View>
+
+                      {games.map((g, idx) => (
+                        <View
+                          key={idx}
+                          style={[styles.l5Row, { borderTopColor: theme.border }]}
+                        >
+                          <Text style={[styles.l5Date, { color: theme.textMuted }, TabularNum]}>
+                            {g.date}
                           </Text>
-                          {ev.assistOrDetail && (
-                            <Text style={styles.eventDetail}>{ev.assistOrDetail}</Text>
-                          )}
-                        </>
-                      )}
-                    </View>
-                    <View style={styles.minutePill}>
-                      <Text style={[styles.minutePillText, TabularNumStyle]}>{ev.minute}</Text>
-                    </View>
-                    <View style={[styles.eventSide, { alignItems: 'flex-start' }]}>
-                      {!isHome && (
-                        <>
-                          <Text style={styles.eventPlayer}>
-                            {getEventIcon(ev.type)} {ev.player}
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.l5Opp, { color: theme.textSecondary }]}
+                          >
+                            {g.isHome ? 'vs' : '@'} {g.opponent}
                           </Text>
-                          {ev.assistOrDetail && (
-                            <Text style={styles.eventDetail}>{ev.assistOrDetail}</Text>
-                          )}
-                        </>
-                      )}
+                          <Text style={[styles.l5Score, { color: theme.textPrimary }, TabularNum]}>
+                            {g.score}
+                          </Text>
+                        </View>
+                      ))}
                     </View>
-                  </View>
-                );
-              })
+                  ) : null
+                )}
+              </View>
             )}
           </View>
         )}
 
-        {/* 2. STATS */}
-        {activeTab === 'stats' && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Karşılaştırmalı İstatistikler</Text>
-            {match.stats.length === 0 ? (
-              <Text style={styles.mutedCenter}>
-                Maç başladığında canlı istatistikler otomatik akacaktır.
+        {/* 2. İSTATİSTİK */}
+        {activeTab === 'istatistik' && !isLoading && (
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Text style={[styles.cardTitle, { color: theme.textPrimary, marginBottom: 12 }]}>
+              Canlı Maç İstatistikleri
+            </Text>
+            {!detail || detail.stats.length === 0 ? (
+              <Text style={[styles.emptyMsg, { color: theme.textMuted }]}>
+                Bu maç için henüz istatistik verisi yayınlanmadı.
               </Text>
             ) : (
-              match.stats.map((st) => {
-                const total = Math.max(0.01, st.home + st.away);
-                const homePct = Math.round((st.home / total) * 100);
+              detail.stats.map((st) => {
+                const total = Math.max(0.01, st.homeNum + st.awayNum);
+                const homePct = Math.round((st.homeNum / total) * 100);
                 const awayPct = 100 - homePct;
                 return (
-                  <View key={st.label} style={styles.statBlock}>
+                  <View key={st.label} style={styles.statRow}>
                     <View style={styles.statTop}>
-                      <Text style={[styles.statVal, TabularNumStyle]}>
+                      <Text style={[styles.statVal, { color: theme.textPrimary }, TabularNum]}>
                         {st.home}
-                        {st.suffix ?? ''}
                       </Text>
-                      <Text style={styles.statLabel}>{st.label}</Text>
-                      <Text style={[styles.statVal, TabularNumStyle]}>
+                      <Text style={[styles.statLabel, { color: theme.textSecondary }]}>
+                        {st.label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.statVal,
+                          { color: theme.textPrimary, textAlign: 'right' },
+                          TabularNum,
+                        ]}
+                      >
                         {st.away}
-                        {st.suffix ?? ''}
                       </Text>
                     </View>
-                    <View style={styles.statBarTrack}>
-                      <View style={[styles.statBarHome, { width: `${homePct}%` }]} />
-                      <View style={[styles.statBarAway, { width: `${awayPct}%` }]} />
+                    <View style={[styles.barTrack, { backgroundColor: theme.surfaceAlt }]}>
+                      <View style={{ width: `${homePct}%`, backgroundColor: theme.green }} />
+                      <View style={{ width: `${awayPct}%`, backgroundColor: theme.blue }} />
                     </View>
                   </View>
                 );
@@ -340,205 +455,372 @@ export default function MatchDetailScreen() {
           </View>
         )}
 
-        {/* 3. LINEUPS / 2D PITCH */}
-        {activeTab === 'lineups' && (
+        {/* 3. KADRO */}
+        {activeTab === 'kadro' && !isLoading && (
           <PitchLineup
             home={match.home}
             away={match.away}
-            homeLineup={match.homeLineup}
-            awayLineup={match.awayLineup}
+            homeLineup={detail?.homeLineup}
+            awayLineup={detail?.awayLineup}
+            theme={theme}
           />
         )}
 
-        {/* 4. ODDS */}
-        {activeTab === 'odds' && (
-          <View style={{ gap: 12 }}>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Maç Sonucu</Text>
-              <View style={styles.oddsGrid}>
-                <Pressable
-                  onPress={() => handlePickOdd('Maç Sonucu', '1', match.odds.ms1)}
-                  style={[
-                    styles.oddBtn,
-                    isOddSelected('Maç Sonucu', '1') && styles.oddBtnSelected,
-                  ]}
-                >
-                  <Text style={styles.oddBtnLabel}>1 ({match.home.shortName})</Text>
-                  <Text style={[styles.oddBtnVal, TabularNumStyle]}>
-                    {match.odds.ms1.toFixed(2)}
-                  </Text>
-                </Pressable>
-
-                {match.odds.msX !== undefined && (
-                  <Pressable
-                    onPress={() => handlePickOdd('Maç Sonucu', 'X', match.odds.msX!)}
-                    style={[
-                      styles.oddBtn,
-                      isOddSelected('Maç Sonucu', 'X') && styles.oddBtnSelected,
-                    ]}
-                  >
-                    <Text style={styles.oddBtnLabel}>Beraberlik</Text>
-                    <Text style={[styles.oddBtnVal, TabularNumStyle]}>
-                      {match.odds.msX.toFixed(2)}
-                    </Text>
-                  </Pressable>
-                )}
-
-                <Pressable
-                  onPress={() => handlePickOdd('Maç Sonucu', '2', match.odds.ms2)}
-                  style={[
-                    styles.oddBtn,
-                    isOddSelected('Maç Sonucu', '2') && styles.oddBtnSelected,
-                  ]}
-                >
-                  <Text style={styles.oddBtnLabel}>2 ({match.away.shortName})</Text>
-                  <Text style={[styles.oddBtnVal, TabularNumStyle]}>
-                    {match.odds.ms2.toFixed(2)}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {match.odds.over25 !== undefined && match.odds.under25 !== undefined && (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>2.5 Gol / Toplam Sayı Alt-Üst</Text>
-                <View style={styles.oddsGrid}>
-                  <Pressable
-                    onPress={() => handlePickOdd('2.5 Alt/Üst', 'ALT', match.odds.under25!)}
-                    style={[
-                      styles.oddBtn,
-                      isOddSelected('2.5 Alt/Üst', 'ALT') && styles.oddBtnSelected,
-                    ]}
-                  >
-                    <Text style={styles.oddBtnLabel}>Alt</Text>
-                    <Text style={[styles.oddBtnVal, TabularNumStyle]}>
-                      {match.odds.under25.toFixed(2)}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => handlePickOdd('2.5 Alt/Üst', 'ÜST', match.odds.over25!)}
-                    style={[
-                      styles.oddBtn,
-                      isOddSelected('2.5 Alt/Üst', 'ÜST') && styles.oddBtnSelected,
-                    ]}
-                  >
-                    <Text style={styles.oddBtnLabel}>Üst</Text>
-                    <Text style={[styles.oddBtnVal, TabularNumStyle]}>
-                      {match.odds.over25.toFixed(2)}
-                    </Text>
-                  </Pressable>
+        {/* 4. PUAN DURUMU (EMBEDDED LIVE STANDINGS) */}
+        {activeTab === 'puan' && !isLoading && (
+          <View style={[styles.tableCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            {!detail || detail.standings.length === 0 ? (
+              <Text style={[styles.emptyMsg, { color: theme.textMuted, padding: 20 }]}>
+                Bu karşılaşma için lig puan tablosu bulunamadı.
+              </Text>
+            ) : (
+              <>
+                <View style={[styles.tableHead, { backgroundColor: theme.leagueBandBg }]}>
+                  <Text style={[styles.th, { width: 26, textAlign: 'center', color: theme.leagueBandSub }]}>#</Text>
+                  <Text style={[styles.th, { flex: 1, color: theme.leagueBandSub }]}>Takım</Text>
+                  <Text style={[styles.th, styles.numCol, { color: theme.leagueBandSub }]}>O</Text>
+                  <Text style={[styles.th, styles.numCol, { color: theme.leagueBandSub }]}>G</Text>
+                  <Text style={[styles.th, styles.numCol, { color: theme.leagueBandSub }]}>B</Text>
+                  <Text style={[styles.th, styles.numCol, { color: theme.leagueBandSub }]}>M</Text>
+                  <Text style={[styles.th, styles.numCol, { color: theme.leagueBandSub }]}>AV</Text>
+                  <Text style={[styles.th, styles.ptsCol, { color: theme.leagueBandText }]}>P</Text>
                 </View>
-              </View>
-            )}
-
-            {match.odds.kgVar !== undefined && match.odds.kgYok !== undefined && (
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>Karşılıklı Gol (KG)</Text>
-                <View style={styles.oddsGrid}>
-                  <Pressable
-                    onPress={() => handlePickOdd('Karşılıklı Gol', 'VAR', match.odds.kgVar!)}
-                    style={[
-                      styles.oddBtn,
-                      isOddSelected('Karşılıklı Gol', 'VAR') && styles.oddBtnSelected,
-                    ]}
-                  >
-                    <Text style={styles.oddBtnLabel}>KG Var</Text>
-                    <Text style={[styles.oddBtnVal, TabularNumStyle]}>
-                      {match.odds.kgVar.toFixed(2)}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => handlePickOdd('Karşılıklı Gol', 'YOK', match.odds.kgYok!)}
-                    style={[
-                      styles.oddBtn,
-                      isOddSelected('Karşılıklı Gol', 'YOK') && styles.oddBtnSelected,
-                    ]}
-                  >
-                    <Text style={styles.oddBtnLabel}>KG Yok</Text>
-                    <Text style={[styles.oddBtnVal, TabularNumStyle]}>
-                      {match.odds.kgYok.toFixed(2)}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
+                {detail.standings.map((row) => {
+                  const isMatchTeam =
+                    row.team.id === match.home.id || row.team.id === match.away.id;
+                  return (
+                    <View
+                      key={row.team.id}
+                      style={[
+                        styles.tableRow,
+                        {
+                          borderTopColor: theme.border,
+                          backgroundColor: isMatchTeam ? theme.greenSoft : 'transparent',
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.rankCell, { color: theme.textSecondary }, TabularNum]}>
+                        {row.rank}
+                      </Text>
+                      <View style={styles.teamCell}>
+                        <TeamBadge team={row.team} size={18} />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.teamCellText,
+                            { color: theme.textPrimary, fontWeight: isMatchTeam ? '900' : '600' },
+                          ]}
+                        >
+                          {row.team.name}
+                        </Text>
+                      </View>
+                      <Text style={[styles.numCell, { color: theme.textSecondary }, TabularNum]}>{row.played}</Text>
+                      <Text style={[styles.numCell, { color: theme.textSecondary }, TabularNum]}>{row.won}</Text>
+                      <Text style={[styles.numCell, { color: theme.textSecondary }, TabularNum]}>{row.drawn}</Text>
+                      <Text style={[styles.numCell, { color: theme.textSecondary }, TabularNum]}>{row.lost}</Text>
+                      <Text style={[styles.numCell, { color: theme.textSecondary }, TabularNum]}>{row.gd}</Text>
+                      <Text style={[styles.ptsCell, { color: theme.textPrimary }, TabularNum]}>{row.points}</Text>
+                    </View>
+                  );
+                })}
+              </>
             )}
           </View>
         )}
 
-        {/* 5. TRIBÜN (PREDICTION + LIVE CHAT) */}
-        {activeTab === 'tribun' && (
-          <View style={{ gap: 12 }}>
-            {/* Score Prediction Widget */}
-            <View style={styles.card}>
-              <View style={styles.predHeader}>
-                <Text style={styles.cardTitle}>Skor Tahmini Yap</Text>
-                <Text style={styles.predReward}>+25 TP</Text>
+        {/* 5. İDDAA ORANLARI */}
+        {activeTab === 'iddaa' && (
+          <View style={{ gap: 10 }}>
+            {!effectiveOdds || (!effectiveOdds.ms1 && !effectiveOdds.ms2 && !effectiveOdds.overOdd) ? (
+              <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <Text style={[styles.emptyMsg, { color: theme.textMuted }]}>
+                  Bu maç için şu an açık oran bulunmuyor (maç tamamlanmış veya bülten henüz açılmamış olabilir).
+                </Text>
+              </View>
+            ) : (
+              <>
+                {(effectiveOdds.ms1 || effectiveOdds.ms2) && (
+                  <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                    <Text style={[styles.cardTitle, { color: theme.textPrimary, marginBottom: 10 }]}>
+                      Maç Sonucu ({effectiveOdds.provider || 'Oranlar'})
+                    </Text>
+                    <View style={styles.oddsRow}>
+                      {effectiveOdds.ms1 && (
+                        <Pressable
+                          onPress={() => pickOdd('MS', '1', effectiveOdds.ms1)}
+                          style={[
+                            styles.oddBox,
+                            {
+                              backgroundColor: isOddSelected('MS', '1') ? theme.green : theme.surfaceAlt,
+                              borderColor: isOddSelected('MS', '1') ? theme.green : theme.borderStrong,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.oddLbl,
+                              { color: isOddSelected('MS', '1') ? '#FFFFFF' : theme.textMuted },
+                            ]}
+                          >
+                            MS 1
+                          </Text>
+                          <Text
+                            style={[
+                              styles.oddNum,
+                              { color: isOddSelected('MS', '1') ? '#FFFFFF' : theme.textPrimary },
+                              TabularNum,
+                            ]}
+                          >
+                            {effectiveOdds.ms1.toFixed(2)}
+                          </Text>
+                        </Pressable>
+                      )}
+                      {effectiveOdds.msX && (
+                        <Pressable
+                          onPress={() => pickOdd('MS', 'X', effectiveOdds.msX)}
+                          style={[
+                            styles.oddBox,
+                            {
+                              backgroundColor: isOddSelected('MS', 'X') ? theme.green : theme.surfaceAlt,
+                              borderColor: isOddSelected('MS', 'X') ? theme.green : theme.borderStrong,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.oddLbl,
+                              { color: isOddSelected('MS', 'X') ? '#FFFFFF' : theme.textMuted },
+                            ]}
+                          >
+                            MS X
+                          </Text>
+                          <Text
+                            style={[
+                              styles.oddNum,
+                              { color: isOddSelected('MS', 'X') ? '#FFFFFF' : theme.textPrimary },
+                              TabularNum,
+                            ]}
+                          >
+                            {effectiveOdds.msX.toFixed(2)}
+                          </Text>
+                        </Pressable>
+                      )}
+                      {effectiveOdds.ms2 && (
+                        <Pressable
+                          onPress={() => pickOdd('MS', '2', effectiveOdds.ms2)}
+                          style={[
+                            styles.oddBox,
+                            {
+                              backgroundColor: isOddSelected('MS', '2') ? theme.green : theme.surfaceAlt,
+                              borderColor: isOddSelected('MS', '2') ? theme.green : theme.borderStrong,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.oddLbl,
+                              { color: isOddSelected('MS', '2') ? '#FFFFFF' : theme.textMuted },
+                            ]}
+                          >
+                            MS 2
+                          </Text>
+                          <Text
+                            style={[
+                              styles.oddNum,
+                              { color: isOddSelected('MS', '2') ? '#FFFFFF' : theme.textPrimary },
+                              TabularNum,
+                            ]}
+                          >
+                            {effectiveOdds.ms2.toFixed(2)}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                )}
+
+                {effectiveOdds.overOdd && effectiveOdds.underOdd && (
+                  <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                    <Text style={[styles.cardTitle, { color: theme.textPrimary, marginBottom: 10 }]}>
+                      Toplam Alt / Üst ({effectiveOdds.overLine || '2.5'})
+                    </Text>
+                    <View style={styles.oddsRow}>
+                      <Pressable
+                        onPress={() =>
+                          pickOdd(`${effectiveOdds.overLine || '2.5'} Alt`, 'ALT', effectiveOdds.underOdd)
+                        }
+                        style={[
+                          styles.oddBox,
+                          {
+                            backgroundColor: isOddSelected(`${effectiveOdds.overLine || '2.5'} Alt`, 'ALT')
+                              ? theme.green
+                              : theme.surfaceAlt,
+                            borderColor: isOddSelected(`${effectiveOdds.overLine || '2.5'} Alt`, 'ALT')
+                              ? theme.green
+                              : theme.borderStrong,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.oddLbl,
+                            {
+                              color: isOddSelected(`${effectiveOdds.overLine || '2.5'} Alt`, 'ALT')
+                                ? '#FFFFFF'
+                                : theme.textMuted,
+                            },
+                          ]}
+                        >
+                          Alt {effectiveOdds.overLine}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.oddNum,
+                            {
+                              color: isOddSelected(`${effectiveOdds.overLine || '2.5'} Alt`, 'ALT')
+                                ? '#FFFFFF'
+                                : theme.textPrimary,
+                            },
+                            TabularNum,
+                          ]}
+                        >
+                          {effectiveOdds.underOdd.toFixed(2)}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() =>
+                          pickOdd(`${effectiveOdds.overLine || '2.5'} Üst`, 'ÜST', effectiveOdds.overOdd)
+                        }
+                        style={[
+                          styles.oddBox,
+                          {
+                            backgroundColor: isOddSelected(`${effectiveOdds.overLine || '2.5'} Üst`, 'ÜST')
+                              ? theme.green
+                              : theme.surfaceAlt,
+                            borderColor: isOddSelected(`${effectiveOdds.overLine || '2.5'} Üst`, 'ÜST')
+                              ? theme.green
+                              : theme.borderStrong,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.oddLbl,
+                            {
+                              color: isOddSelected(`${effectiveOdds.overLine || '2.5'} Üst`, 'ÜST')
+                                ? '#FFFFFF'
+                                : theme.textMuted,
+                            },
+                          ]}
+                        >
+                          Üst {effectiveOdds.overLine}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.oddNum,
+                            {
+                              color: isOddSelected(`${effectiveOdds.overLine || '2.5'} Üst`, 'ÜST')
+                                ? '#FFFFFF'
+                                : theme.textPrimary,
+                            },
+                            TabularNum,
+                          ]}
+                        >
+                          {effectiveOdds.overOdd.toFixed(2)}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        )}
+
+        {/* 6. MAÇKOLİK FORUM & SKOR TAHMİNİ */}
+        {activeTab === 'forum' && (
+          <View style={{ gap: 10 }}>
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.cardHeaderRow}>
+                <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+                  Skor Tahmini (+25 TP)
+                </Text>
               </View>
               {myPred ? (
-                <View style={styles.predDone}>
-                  <Ionicons name="checkmark-circle" size={18} color={Colors.accentBright} />
-                  <Text style={styles.predDoneText}>
-                    Tahminin kaydedildi:{' '}
-                    <Text style={{ fontWeight: '900', color: Colors.textPrimary }}>
-                      {match.home.shortName} {myPred.homeScore} - {myPred.awayScore}{' '}
-                      {match.away.shortName}
-                    </Text>
+                <View style={[styles.predDone, { backgroundColor: theme.greenSoft }]}>
+                  <Ionicons name="checkmark-circle" size={18} color={theme.green} />
+                  <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '700' }}>
+                    Tahminin: {match.home.shortName} {myPred.homeScore} - {myPred.awayScore}{' '}
+                    {match.away.shortName}
                   </Text>
                 </View>
               ) : (
                 <>
-                  <View style={styles.predSteppers}>
-                    <View style={styles.stepperCol}>
-                      <Text style={styles.stepperTeam}>{match.home.shortName}</Text>
-                      <View style={styles.stepperRow}>
+                  <View style={styles.predRow}>
+                    <View style={styles.stepper}>
+                      <Text style={[styles.stepperTeam, { color: theme.textSecondary }]}>
+                        {match.home.shortName}
+                      </Text>
+                      <View style={styles.stepperBtns}>
                         <Pressable
                           onPress={() => setPredHome((v) => Math.max(0, v - 1))}
-                          style={styles.stepBtn}
+                          style={[styles.stepBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.borderStrong }]}
                         >
-                          <Text style={styles.stepBtnText}>-</Text>
+                          <Text style={[styles.stepChar, { color: theme.textPrimary }]}>-</Text>
                         </Pressable>
-                        <Text style={[styles.stepVal, TabularNumStyle]}>{predHome}</Text>
+                        <Text style={[styles.stepVal, { color: theme.textPrimary }, TabularNum]}>
+                          {predHome}
+                        </Text>
                         <Pressable
                           onPress={() => setPredHome((v) => v + 1)}
-                          style={styles.stepBtn}
+                          style={[styles.stepBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.borderStrong }]}
                         >
-                          <Text style={styles.stepBtnText}>+</Text>
+                          <Text style={[styles.stepChar, { color: theme.textPrimary }]}>+</Text>
                         </Pressable>
                       </View>
                     </View>
-                    <Text style={styles.predDash}>:</Text>
-                    <View style={styles.stepperCol}>
-                      <Text style={styles.stepperTeam}>{match.away.shortName}</Text>
-                      <View style={styles.stepperRow}>
+
+                    <Text style={[styles.stepVal, { color: theme.textMuted }]}>:</Text>
+
+                    <View style={styles.stepper}>
+                      <Text style={[styles.stepperTeam, { color: theme.textSecondary }]}>
+                        {match.away.shortName}
+                      </Text>
+                      <View style={styles.stepperBtns}>
                         <Pressable
                           onPress={() => setPredAway((v) => Math.max(0, v - 1))}
-                          style={styles.stepBtn}
+                          style={[styles.stepBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.borderStrong }]}
                         >
-                          <Text style={styles.stepBtnText}>-</Text>
+                          <Text style={[styles.stepChar, { color: theme.textPrimary }]}>-</Text>
                         </Pressable>
-                        <Text style={[styles.stepVal, TabularNumStyle]}>{predAway}</Text>
+                        <Text style={[styles.stepVal, { color: theme.textPrimary }, TabularNum]}>
+                          {predAway}
+                        </Text>
                         <Pressable
                           onPress={() => setPredAway((v) => v + 1)}
-                          style={styles.stepBtn}
+                          style={[styles.stepBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.borderStrong }]}
                         >
-                          <Text style={styles.stepBtnText}>+</Text>
+                          <Text style={[styles.stepChar, { color: theme.textPrimary }]}>+</Text>
                         </Pressable>
                       </View>
                     </View>
                   </View>
+
                   <Pressable
                     onPress={() => submitPrediction(match.id, predHome, predAway)}
-                    style={styles.predSubmitBtn}
+                    style={[styles.submitBtn, { backgroundColor: theme.green }]}
                   >
-                    <Text style={styles.predSubmitText}>Tahmini Gönder</Text>
+                    <Text style={styles.submitBtnText}>Tahmini Gönder</Text>
                   </Pressable>
                 </>
               )}
             </View>
 
-            {/* Live Tribün Chat */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Canlı Tribün Sohbeti</Text>
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.cardTitle, { color: theme.textPrimary, marginBottom: 8 }]}>
+                Maç Forumu
+              </Text>
               <View style={styles.tagRow}>
                 {[
                   { label: 'Tarafsız', val: undefined },
@@ -550,9 +832,21 @@ export default function MatchDetailScreen() {
                     <Pressable
                       key={opt.label}
                       onPress={() => setTeamTag(opt.val)}
-                      style={[styles.tagChip, active && styles.tagChipActive]}
+                      style={[
+                        styles.tagChip,
+                        {
+                          backgroundColor: active ? theme.headerBg : theme.surfaceAlt,
+                          borderColor: active ? theme.headerBg : theme.borderStrong,
+                        },
+                      ]}
                     >
-                      <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
+                      <Text
+                        style={{
+                          color: active ? '#FFFFFF' : theme.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: '700',
+                        }}
+                      >
                         {opt.label}
                       </Text>
                     </Pressable>
@@ -564,9 +858,16 @@ export default function MatchDetailScreen() {
                 <TextInput
                   value={chatText}
                   onChangeText={setChatText}
-                  placeholder="Maç hakkında yorumunu yaz..."
-                  placeholderTextColor={Colors.textMuted}
-                  style={styles.chatInput}
+                  placeholder="Maç yorumunu yaz..."
+                  placeholderTextColor={theme.textMuted}
+                  style={[
+                    styles.chatInput,
+                    {
+                      backgroundColor: theme.surfaceAlt,
+                      borderColor: theme.borderStrong,
+                      color: theme.textPrimary,
+                    },
+                  ]}
                 />
                 <Pressable
                   onPress={() => {
@@ -574,49 +875,47 @@ export default function MatchDetailScreen() {
                     addChatMessage(match.id, chatText, teamTag);
                     setChatText('');
                   }}
-                  style={styles.chatSendBtn}
+                  style={[styles.chatSend, { backgroundColor: theme.green }]}
                 >
-                  <Ionicons name="send" size={16} color="#04130C" />
+                  <Ionicons name="send" size={16} color="#FFFFFF" />
                 </Pressable>
               </View>
 
-              <View style={{ gap: 10, marginTop: 12 }}>
+              <View style={{ marginTop: 10, gap: 8 }}>
                 {matchMessages.length === 0 ? (
-                  <Text style={styles.mutedCenter}>
-                    İlk yorumu sen yap, tribünü ateşle!
+                  <Text style={[styles.emptyMsg, { color: theme.textMuted }]}>
+                    Bu maçta henüz yorum yok. İlk yorumu sen bırak!
                   </Text>
                 ) : (
                   matchMessages.map((msg) => (
-                    <View key={msg.id} style={styles.chatBubble}>
-                      <View style={styles.chatBubbleTop}>
-                        <View style={styles.chatAuthorRow}>
-                          <Text style={styles.chatAuthor}>{msg.author}</Text>
-                          <Text style={styles.chatBadge}>{msg.badge}</Text>
-                          {msg.teamTag && (
-                            <View style={styles.chatTeamTag}>
-                              <Text style={styles.chatTeamTagText}>{msg.teamTag}</Text>
-                            </View>
-                          )}
-                        </View>
-                        <Text style={styles.chatTime}>{msg.timestamp}</Text>
+                    <View
+                      key={msg.id}
+                      style={[
+                        styles.chatCard,
+                        { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                      ]}
+                    >
+                      <View style={styles.chatTop}>
+                        <Text style={[styles.chatAuthor, { color: theme.textPrimary }]}>
+                          {msg.author} {msg.teamTag ? `[${msg.teamTag}]` : ''}
+                        </Text>
+                        <Text style={[styles.chatTime, { color: theme.textMuted }]}>
+                          {msg.timestamp}
+                        </Text>
                       </View>
-                      <Text style={styles.chatBody}>{msg.text}</Text>
+                      <Text style={[styles.chatBody, { color: theme.textSecondary }]}>
+                        {msg.text}
+                      </Text>
                       <Pressable
                         onPress={() => toggleChatLike(msg.id)}
-                        style={styles.likeBtn}
+                        style={styles.likeRow}
                       >
                         <Ionicons
                           name={msg.likedByMe ? 'heart' : 'heart-outline'}
                           size={14}
-                          color={msg.likedByMe ? Colors.live : Colors.textMuted}
+                          color={msg.likedByMe ? theme.red : theme.textMuted}
                         />
-                        <Text
-                          style={[
-                            styles.likeCount,
-                            msg.likedByMe && { color: Colors.live },
-                            TabularNumStyle,
-                          ]}
-                        >
+                        <Text style={[{ fontSize: 11, color: theme.textMuted }, TabularNum]}>
                           {msg.likes}
                         </Text>
                       </Pressable>
@@ -633,506 +932,199 @@ export default function MatchDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.bg,
-  },
-  centerFallback: {
-    flex: 1,
-    backgroundColor: Colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  fallbackText: {
-    color: Colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  backFallbackBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    backgroundColor: Colors.accent,
-    borderRadius: Radius.md,
-  },
-  backFallbackText: {
-    color: '#04130C',
-    fontWeight: '800',
-  },
-  hero: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.borderStrong,
-  },
+  container: { flex: 1 },
+  fallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  backBtnFallback: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
+  hero: {},
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingBottom: 12,
+    paddingHorizontal: 10,
+    paddingBottom: 8,
   },
-  navBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+  navIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  navCenter: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 10,
-  },
-  navLeague: {
-    color: Colors.textPrimary,
-    fontSize: 13.5,
-    fontWeight: '800',
-  },
-  navVenue: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    marginTop: 1,
-  },
+  navCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8 },
+  navLeague: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  navVenue: { color: '#9AB3CC', fontSize: 10.5, marginTop: 1 },
   scoreboard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
+    paddingHorizontal: 14,
+    paddingBottom: 12,
   },
-  sbTeam: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 7,
-  },
-  sbTeamName: {
-    color: Colors.textPrimary,
-    fontSize: 13.5,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  formRow: {
+  sbTeam: { flex: 1, alignItems: 'center', gap: 5 },
+  sbTeamName: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800', textAlign: 'center' },
+  followHint: { color: '#9AB3CC', fontSize: 10, fontWeight: '700' },
+  sbCenter: { alignItems: 'center', paddingHorizontal: 8 },
+  sbClockPill: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 99, marginBottom: 4 },
+  sbClockText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  sbScore: { color: '#FFFFFF', fontSize: 30, fontWeight: '900' },
+  sbHalfTime: { color: '#9AB3CC', fontSize: 11.5, fontWeight: '700', marginTop: 2 },
+  periodStrip: {
     flexDirection: 'row',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 6,
+    paddingBottom: 10,
   },
-  formDot: {
-    width: 16,
-    height: 16,
+  periodPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  periodLabel: { color: '#9AB3CC', fontSize: 9.5, fontWeight: '700' },
+  periodVal: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+  tabsRow: { paddingHorizontal: 8 },
+  tabItem: {
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+  },
+  tabText: { fontSize: 12, fontWeight: '800' },
+  bodyContent: { padding: 12, paddingBottom: 110, gap: 10 },
+  loadingWrap: { paddingVertical: 50, alignItems: 'center', gap: 10 },
+  card: { borderRadius: 10, borderWidth: 1, padding: 13 },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  cardTitle: { fontSize: 14, fontWeight: '800' },
+  emptyMsg: { fontSize: 12.5, textAlign: 'center', paddingVertical: 12 },
+  eventRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  eventSide: { flex: 1 },
+  eventPlayer: { fontSize: 12.5, fontWeight: '700' },
+  eventSub: { fontSize: 10.5, marginTop: 1 },
+  minPill: {
+    marginHorizontal: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  minText: { fontSize: 11, fontWeight: '800' },
+  formSection: { marginBottom: 12 },
+  formTeamHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  formTeamName: { flex: 1, fontSize: 12.5, fontWeight: '800' },
+  formBadges: { flexDirection: 'row', gap: 4 },
+  formPill: {
+    width: 18,
+    height: 18,
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  formChar: {
-    color: '#04130C',
-    fontSize: 9,
-    fontWeight: '900',
-  },
-  sbCenter: {
-    alignItems: 'center',
-    paddingHorizontal: 10,
-  },
-  sbClockPill: {
+  formPillText: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
+  l5Row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: Colors.bgPill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.full,
-    marginBottom: 6,
-  },
-  sbClockLive: {
-    backgroundColor: Colors.liveSoft,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.live,
-  },
-  sbClockText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  sbScore: {
-    color: Colors.textPrimary,
-    fontSize: 32,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  sbRef: {
-    color: Colors.textMuted,
-    fontSize: 10.5,
-    marginTop: 4,
-    maxWidth: 125,
-  },
-  periodStrip: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-  },
-  periodCell: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderRadius: Radius.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    alignItems: 'center',
-  },
-  periodLabel: {
-    color: Colors.textMuted,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  periodVal: {
-    color: Colors.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  tabsRow: {
-    paddingHorizontal: 14,
-    paddingBottom: 10,
-    gap: 8,
-  },
-  tabBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: Radius.full,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  tabBtnActive: {
-    backgroundColor: Colors.accent,
-  },
-  tabText: {
-    color: Colors.textSecondary,
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  tabTextActive: {
-    color: '#04130C',
-    fontWeight: '900',
-  },
-  body: {
-    flex: 1,
-  },
-  bodyContent: {
-    padding: 16,
-    paddingBottom: 110,
-    gap: 12,
-  },
-  card: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: Radius.lg,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  cardTitle: {
-    color: Colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '800',
-    marginBottom: 12,
-  },
-  mutedCenter: {
-    color: Colors.textMuted,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 14,
-  },
-  eventRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 9,
+    paddingVertical: 5,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.border,
   },
-  eventSide: {
-    flex: 1,
-  },
-  eventPlayer: {
-    color: Colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  eventDetail: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  minutePill: {
-    marginHorizontal: 10,
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: Radius.full,
-  },
-  minutePillText: {
-    color: Colors.accentBright,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  statBlock: {
-    marginBottom: 14,
-  },
+  l5Date: { width: 42, fontSize: 11 },
+  l5Opp: { flex: 1, fontSize: 12, fontWeight: '600' },
+  l5Score: { fontSize: 12, fontWeight: '800' },
+  statRow: { marginBottom: 12 },
   statTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 5,
   },
-  statVal: {
-    color: Colors.textPrimary,
-    fontSize: 13.5,
-    fontWeight: '800',
-    minWidth: 42,
-  },
-  statLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  statBarTrack: {
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: Colors.bgElevated,
+  statVal: { fontSize: 12.5, fontWeight: '800', width: 46 },
+  statLabel: { fontSize: 11.5, fontWeight: '600', textAlign: 'center', flex: 1 },
+  barTrack: { height: 7, borderRadius: 4, flexDirection: 'row', overflow: 'hidden', gap: 2 },
+  tableCard: { borderRadius: 10, borderWidth: 1, overflow: 'hidden' },
+  tableHead: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 8 },
+  th: { fontSize: 11, fontWeight: '800' },
+  numCol: { width: 26, textAlign: 'center' },
+  ptsCol: { width: 30, textAlign: 'center' },
+  tableRow: {
     flexDirection: 'row',
-    overflow: 'hidden',
-    gap: 2,
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  statBarHome: {
-    backgroundColor: Colors.accent,
-    height: '100%',
-  },
-  statBarAway: {
-    backgroundColor: Colors.blue,
-    height: '100%',
-  },
-  oddsGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  oddBtn: {
+  rankCell: { width: 26, textAlign: 'center', fontSize: 11.5, fontWeight: '800' },
+  teamCell: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 4 },
+  teamCellText: { fontSize: 12, flexShrink: 1 },
+  numCell: { width: 26, textAlign: 'center', fontSize: 11.5 },
+  ptsCell: { width: 30, textAlign: 'center', fontSize: 12.5, fontWeight: '900' },
+  oddsRow: { flexDirection: 'row', gap: 8 },
+  oddBox: {
     flex: 1,
-    backgroundColor: Colors.bgElevated,
-    borderRadius: Radius.md,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    alignItems: 'center',
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
-  },
-  oddBtnSelected: {
-    backgroundColor: Colors.accentSoft,
-    borderColor: Colors.accent,
-  },
-  oddBtnLabel: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  oddBtnVal: {
-    color: Colors.gold,
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  predHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    paddingVertical: 11,
     alignItems: 'center',
-    marginBottom: 4,
   },
-  predReward: {
-    color: Colors.gold,
-    fontSize: 12,
-    fontWeight: '800',
-    backgroundColor: Colors.goldSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radius.full,
-  },
+  oddLbl: { fontSize: 11, fontWeight: '700' },
+  oddNum: { fontSize: 16, fontWeight: '900', marginTop: 2 },
   predDone: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: Colors.accentSoft,
-    padding: 12,
-    borderRadius: Radius.md,
+    padding: 10,
+    borderRadius: 8,
   },
-  predDoneText: {
-    color: Colors.accentBright,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  predSteppers: {
+  predRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    marginVertical: 10,
+    marginVertical: 8,
   },
-  stepperCol: {
-    alignItems: 'center',
-    gap: 6,
-  },
-  stepperTeam: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
+  stepper: { alignItems: 'center', gap: 5 },
+  stepperTeam: { fontSize: 12, fontWeight: '800' },
+  stepperBtns: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   stepBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Colors.bgElevated,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepBtnText: {
-    color: Colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  stepVal: {
-    color: Colors.textPrimary,
-    fontSize: 22,
-    fontWeight: '900',
-    minWidth: 24,
-    textAlign: 'center',
-  },
-  predDash: {
-    color: Colors.textMuted,
-    fontSize: 24,
-    fontWeight: '900',
-    marginTop: 18,
-  },
-  predSubmitBtn: {
-    backgroundColor: Colors.accent,
-    borderRadius: Radius.md,
-    paddingVertical: 11,
-    alignItems: 'center',
-    marginTop: 6,
-  },
-  predSubmitText: {
-    color: '#04130C',
-    fontSize: 14,
-    fontWeight: '900',
-  },
-  tagRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: 10,
-  },
-  tagChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.bgElevated,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  tagChipActive: {
-    backgroundColor: Colors.blueSoft,
-    borderColor: Colors.blue,
-  },
-  tagChipText: {
-    color: Colors.textSecondary,
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  tagChipTextActive: {
-    color: Colors.blue,
-  },
-  chatInputRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
+  stepChar: { fontSize: 17, fontWeight: '800' },
+  stepVal: { fontSize: 20, fontWeight: '900', minWidth: 22, textAlign: 'center' },
+  submitBtn: { borderRadius: 8, paddingVertical: 10, alignItems: 'center', marginTop: 6 },
+  submitBtnText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' },
+  tagRow: { flexDirection: 'row', gap: 6, marginBottom: 8 },
+  tagChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, borderWidth: 1 },
+  chatInputRow: { flexDirection: 'row', gap: 8 },
   chatInput: {
     flex: 1,
-    backgroundColor: Colors.bgInput,
-    borderRadius: Radius.md,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    color: Colors.textPrimary,
-    fontSize: 13.5,
-  },
-  chatSendBtn: {
-    width: 42,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chatBubble: {
-    backgroundColor: Colors.bgElevated,
-    borderRadius: Radius.md,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  chatBubbleTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  chatAuthorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
-  chatAuthor: {
-    color: Colors.textPrimary,
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
-  chatBadge: {
-    color: Colors.gold,
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  chatTeamTag: {
-    backgroundColor: Colors.bgPill,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-  },
-  chatTeamTagText: {
-    color: Colors.accentBright,
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  chatTime: {
-    color: Colors.textMuted,
-    fontSize: 10.5,
-  },
-  chatBody: {
-    color: Colors.textSecondary,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     fontSize: 13,
-    lineHeight: 18,
   },
-  likeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 8,
-    alignSelf: 'flex-start',
-  },
-  likeCount: {
-    color: Colors.textMuted,
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
+  chatSend: { width: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  chatCard: { borderRadius: 8, borderWidth: 1, padding: 10 },
+  chatTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  chatAuthor: { fontSize: 12, fontWeight: '800' },
+  chatTime: { fontSize: 10.5 },
+  chatBody: { fontSize: 12.5, lineHeight: 17 },
+  likeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
 });

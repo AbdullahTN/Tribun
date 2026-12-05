@@ -4,7 +4,6 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTribunStore } from '../store/useTribunStore';
-import { Colors, Radius } from '../theme/tokens';
 
 export function GoalToastBanner() {
   const activeAlert = useTribunStore((s) => s.activeAlert);
@@ -15,7 +14,6 @@ export function GoalToastBanner() {
 
   useEffect(() => {
     if (!activeAlert) return;
-
     Animated.spring(translateY, {
       toValue: 0,
       useNativeDriver: true,
@@ -29,7 +27,7 @@ export function GoalToastBanner() {
         duration: 240,
         useNativeDriver: true,
       }).start(() => dismissAlert());
-    }, 4500);
+    }, 5000);
 
     return () => clearTimeout(timer);
   }, [activeAlert, dismissAlert, translateY]);
@@ -40,10 +38,7 @@ export function GoalToastBanner() {
     <Animated.View
       style={[
         styles.wrapper,
-        {
-          top: insets.top + 8,
-          transform: [{ translateY }],
-        },
+        { top: insets.top + 8, transform: [{ translateY }] },
       ]}
     >
       <Pressable
@@ -54,14 +49,10 @@ export function GoalToastBanner() {
         }}
         style={styles.pill}
       >
-        <View style={styles.iconCircle}>
-          <Ionicons
-            name={activeAlert.sport === 'basketball' ? 'basketball' : 'football'}
-            size={18}
-            color="#04130C"
-          />
+        <View style={styles.iconBox}>
+          <Ionicons name="football" size={18} color="#FFFFFF" />
         </View>
-        <View style={styles.content}>
+        <View style={{ flex: 1 }}>
           <Text style={styles.title} numberOfLines={1}>
             {activeAlert.title}
           </Text>
@@ -70,7 +61,7 @@ export function GoalToastBanner() {
           </Text>
         </View>
         <Pressable onPress={dismissAlert} hitSlop={8}>
-          <Ionicons name="close" size={18} color={Colors.textSecondary} />
+          <Ionicons name="close" size={18} color="#C6EBD8" />
         </Pressable>
       </Pressable>
     </Animated.View>
@@ -80,47 +71,41 @@ export function GoalToastBanner() {
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: 14,
+    right: 14,
     zIndex: 999,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#0E1F1A',
-    borderWidth: 1,
-    borderColor: Colors.accent,
-    borderRadius: Radius.xl,
-    paddingHorizontal: 14,
+    gap: 10,
+    backgroundColor: '#008C4A',
+    borderRadius: 14,
+    paddingHorizontal: 13,
     paddingVertical: 11,
     shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
     elevation: 10,
   },
-  iconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Colors.accentBright,
+  iconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  content: {
-    flex: 1,
-  },
   title: {
-    color: Colors.accentBright,
+    color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.2,
+    fontWeight: '900',
   },
   subtitle: {
-    color: Colors.textPrimary,
+    color: '#E6F9EF',
     fontSize: 12,
     fontWeight: '600',
-    marginTop: 2,
+    marginTop: 1,
   },
 });

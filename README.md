@@ -1,30 +1,11 @@
-# Tribün — Canlı Maç Sonuçları (iOS Öncelikli)
+# Tribün — Canlı Maç Sonuçları (Maçkolik Tarzı iOS Uygulaması)
 
-**Tribün**, React Native (Expo + TypeScript) ile geliştirilmiş iOS öncelikli çoklu spor canlı skor, maç detayı, 2D saha dizilişi, bülten/sanal kupon, puan durumu ve canlı tribün sohbeti uygulamasıdır.
+**Tribün**, React Native (Expo + TypeScript) ile geliştirilmiş, **klasik Maçkolik tasarım diline** ve **%100 gerçek canlı spor API'sine** (API anahtarı gerekmeden) sahip iOS öncelikli canlı skor uygulamasıdır.
 
-## Özellikler
-- **Çoklu Spor Canlı Skor Akışı:** Futbol, Basketbol ve Tenis için canlı dakika/periyot/set akışı, tarih seçici, sadece canlı filtresi ve anlık arama.
-- **Maç Detayı:** Canlı skorboard, olay zaman çizelgesi, karşılaştırmalı istatistik barları, **SVG 2D Saha Kadrosu** (formasyon + oyuncu puanları), oranlar ve **Tribün Canlı Sohbet + Skor Tahmini**.
-- **Bülten & Sanal Kupon:** MS 1/X/2, 2.5 Alt/Üst ve KG oranlarına tek dokunuşla seçim, alt barda açılan iOS modal kupon sepeti, sanal TP bakiyesi ve kupon geçmişi.
-- **Favoriler & iOS Bildirimleri:** Takım/maç takibi, üstten kayan dinamik gol bildirimi banner'ı ve iOS dokunsal titreşim (`expo-haptics`).
-- **Ligler & Puan Durumu:** Trendyol Süper Lig, Premier League ve EuroLeague puan tabloları (Avrupa/Play-Off/Düşme hattı renkleri) ve gol/sayı krallığı.
-- **Hibrit Veri Motoru:** `API-Football` veya `football-data.org` anahtarı girildiğinde gerçek verileri çeker; anahtar yoksa veya limit dolarsa otomatik olarak gerçek zamanlı simülasyon motoruyla çalışır.
-
-## iPhone'da Çalıştırma (Windows'tan Mac Gerekmeden)
-
-1. iPhone'una App Store'dan **Expo Go** uygulamasını indir.
-2. Bilgisayar ve iPhone'un aynı Wi-Fi ağında olsun.
-3. Terminalde başlat:
-   ```bash
-   npm start
-   ```
-4. Terminalde çıkan QR kodu iPhone Kamerası ile okut — **Tribün** doğrudan iPhone'da açılır.
-
-> Alternatif olarak tarayıcıda hızlıca görmek için: `npm run web`
-
-## Gerçek App Store / TestFlight iOS Çıktısı (EAS Build)
-```bash
-npm install -g eas-cli
-eas login
-eas build --platform ios
-```
+## Öne Çıkan Özellikler
+- **%100 Gerçek Canlı Veri (Anahtarsız):** Trendyol Süper Lig, UEFA Şampiyonlar Ligi, UEFA Avrupa Ligi, Konferans Ligi, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Eredivisie, Liga Portugal, NBA ve ATP/WTA maçları gerçek zamanlı çekilir ve 20 saniyede bir güncellenir.
+- **Klasik Maçkolik Yatay Maç Düzeni:** Lacivert üst bar, tek satırda `Ev Sahibi [Logo]  2 - 1  [Logo] Deplasman` ve altında `İY` (ilk yarı) skoru, kırmızı kart işareti, canlı kırmızı dakika akışı ve açılır/kapanır lig bantları.
+- **Açık (Klasik Maçkolik) & Koyu Mod:** Tek dokunuşla klasik beyaz/lacivert veya koyu tema.
+- **Tarih Gezintisi & Filtreler:** `Tümü`, `Canlı`, `İddaa` (satır altı oran şeridi) ve `Favoriler` filtreleri + herhangi bir güne gitme (`< Tarih >`).
+- **Gerçek Maç Detayı:** Canlı olaylar (gol, asist, kart, değişiklik), son 5 maç formu, gerçek istatistikler, gerçek formasyonlu 2D yeşil saha ilk 11 kadrosu + yedek kulübesi, gömülü canlı puan durumu, İddaa oranları ve Maç Forumu.
+- **Otomatik iOS `.ipa` Derlemesi:** Her push'ta GitHub Actions (`macos-latest`) üzerinden `Tribun-iOS-unsigned.ipa` otomatik üretilir ve Releases (`latest-ios`) sayfasına eklenir.

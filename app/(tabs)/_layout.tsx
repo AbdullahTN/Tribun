@@ -4,10 +4,12 @@ import React from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTribunStore } from '../../src/store/useTribunStore';
-import { Colors } from '../../src/theme/tokens';
+import { getTheme } from '../../src/theme/mackolikTheme';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const themeMode = useTribunStore((s) => s.themeMode);
+  const theme = getTheme(themeMode);
   const favCount = useTribunStore((s) => s.favoriteMatchIds.length);
   const slipCount = useTribunStore((s) => s.couponSlip.length);
 
@@ -15,32 +17,31 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.accentBright,
-        tabBarInactiveTintColor: Colors.textMuted,
+        tabBarActiveTintColor: theme.tabActive,
+        tabBarInactiveTintColor: theme.tabInactive,
         tabBarStyle: {
-          backgroundColor: 'rgba(12, 18, 30, 0.96)',
-          borderTopColor: Colors.border,
+          backgroundColor: theme.tabBarBg,
+          borderTopColor: theme.tabBarBorder,
           borderTopWidth: StyleSheet.hairlineWidth,
-          height: 58 + (Platform.OS === 'ios' ? insets.bottom : Math.max(insets.bottom, 6)),
-          paddingTop: 6,
-          paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 12) : 8,
+          height: 56 + (Platform.OS === 'ios' ? insets.bottom : Math.max(insets.bottom, 6)),
+          paddingTop: 5,
+          paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 10) : 6,
         },
         tabBarLabelStyle: {
           fontSize: 10.5,
           fontWeight: '700',
-          letterSpacing: 0.1,
         },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Canlı',
+          title: 'Canlı Skor',
           tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? 'football' : 'football-outline'}
               size={22}
-              color={focused ? Colors.accentBright : Colors.textMuted}
+              color={focused ? theme.tabActive : theme.tabInactive}
             />
           ),
         }}
@@ -48,11 +49,11 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="bulten"
         options={{
-          title: 'Bülten',
+          title: 'İddaa',
           tabBarBadge: slipCount > 0 ? slipCount : undefined,
           tabBarBadgeStyle: {
-            backgroundColor: Colors.accent,
-            color: '#04130C',
+            backgroundColor: theme.green,
+            color: '#FFFFFF',
             fontSize: 10,
             fontWeight: '800',
           },
@@ -60,7 +61,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'receipt' : 'receipt-outline'}
               size={21}
-              color={focused ? Colors.accentBright : Colors.textMuted}
+              color={focused ? theme.tabActive : theme.tabInactive}
             />
           ),
         }}
@@ -71,8 +72,8 @@ export default function TabsLayout() {
           title: 'Favoriler',
           tabBarBadge: favCount > 0 ? favCount : undefined,
           tabBarBadgeStyle: {
-            backgroundColor: Colors.gold,
-            color: '#04130C',
+            backgroundColor: theme.yellow,
+            color: '#0B2239',
             fontSize: 10,
             fontWeight: '800',
           },
@@ -80,7 +81,7 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'star' : 'star-outline'}
               size={22}
-              color={focused ? Colors.accentBright : Colors.textMuted}
+              color={focused ? theme.tabActive : theme.tabInactive}
             />
           ),
         }}
@@ -88,12 +89,12 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="ligler"
         options={{
-          title: 'Ligler',
+          title: 'Puan Durumu',
           tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? 'trophy' : 'trophy-outline'}
               size={21}
-              color={focused ? Colors.accentBright : Colors.textMuted}
+              color={focused ? theme.tabActive : theme.tabInactive}
             />
           ),
         }}
@@ -105,8 +106,8 @@ export default function TabsLayout() {
           tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? 'person-circle' : 'person-circle-outline'}
-              size={23}
-              color={focused ? Colors.accentBright : Colors.textMuted}
+              size={22}
+              color={focused ? theme.tabActive : theme.tabInactive}
             />
           ),
         }}

@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,333 +13,434 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MatchRow } from '../../src/components/MatchRow';
-import { TeamBadge } from '../../src/components/TeamBadge';
-import { useTribunStore } from '../../src/store/useTribunStore';
-import { Colors, Radius, TabularNumStyle } from '../../src/theme/tokens';
+import { isoToDate, MainFilterMode, useTribunStore } from '../../src/store/useTribunStore';
+import { getTheme, TabularNum } from '../../src/theme/mackolikTheme';
 import { Match, SportType } from '../../src/types/sports';
 
-const SPORTS: { key: SportType; label: string; emoji: string }[] = [
-  { key: 'football', label: 'Futbol', emoji: '⚽' },
-  { key: 'basketball', label: 'Basketbol', emoji: '🏀' },
-  { key: 'tennis', label: 'Tenis', emoji: '🎾' },
+const SPORTS: { key: SportType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'football', label: 'FUTBOL', icon: 'football-outline' },
+  { key: 'basketball', label: 'BASKETBOL', icon: 'basketball-outline' },
+  { key: 'tennis', label: 'TENİS', icon: 'tennisball-outline' },
 ];
 
-const DATES = [
-  { offset: -1, label: 'Dün' },
-  { offset: 0, label: 'Bugün' },
-  { offset: 1, label: 'Yarın' },
-];
+function formatTurkishDateLabel(iso: string): string {
+  const dt = isoToDate(iso);
+  const now = new Date();
+  const toKey = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = toKey(now);
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  const tom = new Date(now);
+  tom.setDate(now.getDate() + 1);
 
-export default function LiveScoresScreen() {
+  const base = dt.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'long',
+    weekday: 'short',
+  });
+  if (iso === today) return `Bugün · ${base}`;
+  if (iso === toKey(yest)) return `Dün · ${base}`;
+  if (iso === toKey(tom)) return `Yarın · ${base}`;
+  return base;
+}
+
+export default function MackolikLiveScoresScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [collapsedLeagues, setCollapsedLeagues] = useState<Record<string, boolean>>({});
 
-  const matches = useTribunStore((s) => s.matches);
+  const themeMode = useTribunStore((s) => s.themeMode);
+  const theme = getTheme(themeMode);
+
   const selectedSport = useTribunStore((s) => s.selectedSport);
-  const selectedDateOffset = useTribunStore((s) => s.selectedDateOffset);
-  const onlyLive = useTribunStore((s) => s.onlyLive);
+  const selectedDateIso = useTribunStore((s) => s.selectedDateIso);
+  const filterMode = useTribunStore((s) => s.filterMode);
   const searchQuery = useTribunStore((s) => s.searchQuery);
+  const matches = useTribunStore((s) => s.matches);
+  const isLoadingMatches = useTribunStore((s) => s.isLoadingMatches);
+  const isRefreshing = useTribunStore((s) => s.isRefreshing);
+  const fetchError = useTribunStore((s) => s.fetchError);
+  const lastUpdatedText = useTribunStore((s) => s.lastUpdatedText);
   const favoriteMatchIds = useTribunStore((s) => s.favoriteMatchIds);
-  const isSyncingApi = useTribunStore((s) => s.isSyncingApi);
-  const dataSourceStatus = useTribunStore((s) => s.dataSourceStatus);
+  const favoriteTeams = useTribunStore((s) => s.favoriteTeams);
+  const couponSlip = useTribunStore((s) => s.couponSlip);
 
+  const toggleTheme = useTribunStore((s) => s.toggleTheme);
   const setSelectedSport = useTribunStore((s) => s.setSelectedSport);
-  const setSelectedDateOffset = useTribunStore((s) => s.setSelectedDateOffset);
-  const setOnlyLive = useTribunStore((s) => s.setOnlyLive);
+  const shiftDate = useTribunStore((s) => s.shiftDate);
+  const setDateIso = useTribunStore((s) => s.setDateIso);
+  const setFilterMode = useTribunStore((s) => s.setFilterMode);
   const setSearchQuery = useTribunStore((s) => s.setSearchQuery);
+  const loadMatches = useTribunStore((s) => s.loadMatches);
   const toggleFavoriteMatch = useTribunStore((s) => s.toggleFavoriteMatch);
-  const syncFromApi = useTribunStore((s) => s.syncFromApi);
-  const triggerDemoGoal = useTribunStore((s) => s.triggerDemoGoal);
+  const toggleCouponPick = useTribunStore((s) => s.toggleCouponPick);
 
-  const liveCountsBySport = useMemo(() => {
-    const counts: Record<SportType, number> = { football: 0, basketball: 0, tennis: 0 };
-    matches.forEach((m) => {
-      if (m.status === 'LIVE') counts[m.sport] += 1;
-    });
-    return counts;
-  }, [matches]);
-
-  const totalLive =
-    liveCountsBySport.football + liveCountsBySport.basketball + liveCountsBySport.tennis;
+  const liveCount = useMemo(
+    () => matches.filter((m) => m.status === 'LIVE' || m.status === 'HT').length,
+    [matches]
+  );
 
   const filteredMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return matches.filter((m) => {
-      if (m.sport !== selectedSport) return false;
-      if (onlyLive) {
-        if (m.status !== 'LIVE') return false;
-      } else if (!q && m.dateOffset !== selectedDateOffset) {
-        return false;
+      if (filterMode === 'live' && m.status !== 'LIVE' && m.status !== 'HT') return false;
+      if (filterMode === 'iddaa' && (!m.odds || (!m.odds.ms1 && !m.odds.ms2))) return false;
+      if (filterMode === 'favorites') {
+        const isFav =
+          favoriteMatchIds.includes(m.id) ||
+          favoriteTeams.some((t) => t.id === m.home.id || t.id === m.away.id);
+        if (!isFav) return false;
       }
       if (q) {
-        const hay = `${m.home.name} ${m.away.name} ${m.leagueName}`.toLowerCase();
+        const hay = `${m.home.name} ${m.away.name} ${m.leagueName} ${m.leagueCountry}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [matches, selectedSport, selectedDateOffset, onlyLive, searchQuery]);
+  }, [matches, filterMode, searchQuery, favoriteMatchIds, favoriteTeams]);
 
   const groupedLeagues = useMemo(() => {
     const map = new Map<
       string,
-      { leagueId: string; leagueName: string; leagueCountry: string; leagueFlag: string; matches: Match[] }
+      {
+        slug: string;
+        name: string;
+        country: string;
+        flag: string;
+        matches: Match[];
+      }
     >();
     filteredMatches.forEach((m) => {
-      if (!map.has(m.leagueId)) {
-        map.set(m.leagueId, {
-          leagueId: m.leagueId,
-          leagueName: m.leagueName,
-          leagueCountry: m.leagueCountry,
-          leagueFlag: m.leagueFlag,
+      const key = `${m.leagueSlug}::${m.leagueName}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          slug: m.leagueSlug,
+          name: m.leagueName,
+          country: m.leagueCountry,
+          flag: m.leagueFlag,
           matches: [],
         });
       }
-      map.get(m.leagueId)!.matches.push(m);
+      map.get(key)!.matches.push(m);
     });
     return Array.from(map.values());
   }, [filteredMatches]);
 
-  const spotlightMatch = useMemo(() => {
-    return filteredMatches.find((m) => m.status === 'LIVE') ?? filteredMatches[0];
-  }, [filteredMatches]);
+  const toggleCollapse = (key: string) => {
+    setCollapsedLeagues((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const jumpToday = () => {
+    const d = new Date();
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+    setDateIso(iso);
+  };
+
+  const FILTER_TABS: { key: MainFilterMode; label: string }[] = [
+    { key: 'all', label: `Tümü (${matches.length})` },
+    { key: 'live', label: `Canlı (${liveCount})` },
+    { key: 'iddaa', label: 'İddaa' },
+    { key: 'favorites', label: 'Favoriler' },
+  ];
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Top iOS Navigation Bar */}
-      <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <View style={styles.logoMark}>
-            <Ionicons name="pulse" size={18} color="#04130C" />
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      {/* Signature Maçkolik Deep Navy Header */}
+      <View style={[styles.header, { backgroundColor: theme.headerBg, paddingTop: insets.top + 6 }]}>
+        <View style={styles.headerTop}>
+          <View style={styles.brandWrap}>
+            <View style={[styles.liveBeacon, { backgroundColor: theme.red }]} />
+            <Text style={styles.brandText}>TRİBÜN</Text>
+            <Text style={[styles.brandSub, { color: theme.headerMuted }]}>CANLI SKOR</Text>
           </View>
-          <View>
-            <Text style={styles.brandTitle}>Tribün</Text>
-            <Text style={styles.brandSub} numberOfLines={1}>
-              Canlı Maç Sonuçları
-            </Text>
-          </View>
-        </View>
 
-        <View style={styles.headerRight}>
-          <Pressable
-            onPress={() => triggerDemoGoal(spotlightMatch?.id)}
-            style={({ pressed }) => [styles.demoBtn, pressed && { opacity: 0.75 }]}
-          >
-            <Ionicons name="flash" size={14} color={Colors.accentBright} />
-            <Text style={styles.demoBtnText}>Gol Testi</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              setSearchOpen((v) => !v);
-              if (searchOpen) setSearchQuery('');
-            }}
-            style={styles.iconBtn}
-          >
-            <Ionicons
-              name={searchOpen ? 'close' : 'search'}
-              size={19}
-              color={Colors.textPrimary}
-            />
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Expandable Search Bar */}
-      {searchOpen && (
-        <View style={styles.searchWrap}>
-          <Ionicons name="search" size={16} color={Colors.textMuted} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Takım, lig veya oyuncu ara..."
-            placeholderTextColor={Colors.textMuted}
-            style={styles.searchInput}
-            autoFocus
-            returnKeyType="search"
-          />
-          {searchQuery.length > 0 && (
-            <Pressable onPress={() => setSearchQuery('')}>
-              <Ionicons name="close-circle" size={17} color={Colors.textMuted} />
-            </Pressable>
-          )}
-        </View>
-      )}
-
-      {/* Sport Selector Pills */}
-      <View style={styles.sportRow}>
-        {SPORTS.map((sp) => {
-          const active = selectedSport === sp.key;
-          const liveCnt = liveCountsBySport[sp.key];
-          return (
+          <View style={styles.headerActions}>
             <Pressable
-              key={sp.key}
-              onPress={() => setSelectedSport(sp.key)}
-              style={[styles.sportPill, active && styles.sportPillActive]}
+              onPress={() => loadMatches()}
+              style={[styles.headerIconBtn, { backgroundColor: theme.headerSurface }]}
             >
-              <Text style={styles.sportEmoji}>{sp.emoji}</Text>
-              <Text style={[styles.sportLabel, active && styles.sportLabelActive]}>
-                {sp.label}
-              </Text>
-              {liveCnt > 0 && (
-                <View style={[styles.sportLiveBadge, active && styles.sportLiveBadgeActive]}>
-                  <Text style={[styles.sportLiveText, TabularNumStyle]}>{liveCnt}</Text>
-                </View>
-              )}
+              <Ionicons name="refresh" size={17} color="#FFFFFF" />
             </Pressable>
-          );
-        })}
-      </View>
+            <Pressable
+              onPress={toggleTheme}
+              style={[styles.headerIconBtn, { backgroundColor: theme.headerSurface }]}
+            >
+              <Ionicons
+                name={themeMode === 'light' ? 'moon-outline' : 'sunny-outline'}
+                size={17}
+                color="#FFFFFF"
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setSearchOpen((v) => !v);
+                if (searchOpen) setSearchQuery('');
+              }}
+              style={[styles.headerIconBtn, { backgroundColor: theme.headerSurface }]}
+            >
+              <Ionicons name={searchOpen ? 'close' : 'search'} size={17} color="#FFFFFF" />
+            </Pressable>
+          </View>
+        </View>
 
-      {/* Date Strip + Only Live Toggle */}
-      <View style={styles.filterRow}>
-        <View style={styles.datePills}>
-          {DATES.map((d) => {
-            const active = !onlyLive && selectedDateOffset === d.offset;
+        {/* Expandable Search */}
+        {searchOpen && (
+          <View style={[styles.searchBar, { backgroundColor: theme.headerSurface }]}>
+            <Ionicons name="search" size={15} color={theme.headerMuted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Takım veya lig ara..."
+              placeholderTextColor={theme.headerMuted}
+              style={styles.searchInput}
+              autoFocus
+            />
+            {searchQuery.length > 0 && (
+              <Pressable onPress={() => setSearchQuery('')}>
+                <Ionicons name="close-circle" size={16} color={theme.headerMuted} />
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {/* Sport Selector Strip (Classic Maçkolik Underline Tabs) */}
+        <View style={styles.sportTabs}>
+          {SPORTS.map((sp) => {
+            const active = selectedSport === sp.key;
             return (
               <Pressable
-                key={d.offset}
-                onPress={() => {
-                  setOnlyLive(false);
-                  setSelectedDateOffset(d.offset);
-                }}
-                style={[styles.dateBtn, active && styles.dateBtnActive]}
+                key={sp.key}
+                onPress={() => setSelectedSport(sp.key)}
+                style={[
+                  styles.sportTab,
+                  active && { borderBottomColor: theme.green, borderBottomWidth: 3 },
+                ]}
               >
-                <Text style={[styles.dateText, active && styles.dateTextActive]}>
-                  {d.label}
+                <Ionicons
+                  name={sp.icon}
+                  size={15}
+                  color={active ? '#FFFFFF' : theme.headerMuted}
+                />
+                <Text
+                  style={[
+                    styles.sportTabText,
+                    { color: active ? '#FFFFFF' : theme.headerMuted },
+                  ]}
+                >
+                  {sp.label}
                 </Text>
               </Pressable>
             );
           })}
         </View>
+      </View>
 
-        <Pressable
-          onPress={() => setOnlyLive(!onlyLive)}
-          style={[styles.liveFilterBtn, onlyLive && styles.liveFilterBtnActive]}
-        >
-          <View style={[styles.redDot, onlyLive && { backgroundColor: '#FFFFFF' }]} />
-          <Text style={[styles.liveFilterText, onlyLive && styles.liveFilterTextActive]}>
-            CANLI ({totalLive})
+      {/* Maçkolik Sub-Filter Bar: Tümü | Canlı | İddaa | Favoriler */}
+      <View
+        style={[
+          styles.filterBar,
+          { backgroundColor: theme.surface, borderBottomColor: theme.border },
+        ]}
+      >
+        {FILTER_TABS.map((tab) => {
+          const active = filterMode === tab.key;
+          const isLiveTab = tab.key === 'live';
+          return (
+            <Pressable
+              key={tab.key}
+              onPress={() => setFilterMode(tab.key)}
+              style={[
+                styles.filterBtn,
+                active && {
+                  backgroundColor: isLiveTab
+                    ? theme.red
+                    : tab.key === 'iddaa'
+                      ? theme.green
+                      : theme.headerBg,
+                },
+              ]}
+            >
+              {isLiveTab && (
+                <View
+                  style={[
+                    styles.tinyLiveDot,
+                    { backgroundColor: active ? '#FFFFFF' : theme.red },
+                  ]}
+                />
+              )}
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.filterText,
+                  {
+                    color: active
+                      ? '#FFFFFF'
+                      : isLiveTab && liveCount > 0
+                        ? theme.red
+                        : theme.textSecondary,
+                  },
+                  TabularNum,
+                ]}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Date Navigation Strip (< 5 Aralık Cumartesi >) */}
+      <View
+        style={[
+          styles.dateBar,
+          { backgroundColor: theme.surfaceAlt, borderBottomColor: theme.border },
+        ]}
+      >
+        <Pressable onPress={() => shiftDate(-1)} hitSlop={10} style={styles.dateArrow}>
+          <Ionicons name="chevron-back" size={18} color={theme.textPrimary} />
+        </Pressable>
+
+        <Pressable onPress={jumpToday} style={styles.dateCenter}>
+          <Ionicons name="calendar-outline" size={14} color={theme.textSecondary} />
+          <Text style={[styles.dateLabel, { color: theme.textPrimary }]}>
+            {formatTurkishDateLabel(selectedDateIso)}
           </Text>
+        </Pressable>
+
+        <Pressable onPress={() => shiftDate(1)} hitSlop={10} style={styles.dateArrow}>
+          <Ionicons name="chevron-forward" size={18} color={theme.textPrimary} />
         </Pressable>
       </View>
 
-      {/* Main Feed */}
+      {/* Match List */}
       <ScrollView
-        style={styles.feed}
-        contentContainerStyle={styles.feedContent}
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={isSyncingApi}
-            onRefresh={syncFromApi}
-            tintColor={Colors.accentBright}
+            refreshing={isRefreshing}
+            onRefresh={() => loadMatches()}
+            tintColor={theme.green}
           />
         }
       >
-        {/* Spotlight Live Derby Card */}
-        {spotlightMatch && spotlightMatch.status === 'LIVE' && !searchQuery && (
-          <Pressable
-            onPress={() => router.push(`/match/${spotlightMatch.id}`)}
-            style={({ pressed }) => [pressed && { opacity: 0.92 }]}
-          >
-            <LinearGradient
-              colors={['#122B24', '#0F1B2E']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.spotlightCard}
-            >
-              <View style={styles.spotlightTop}>
-                <View style={styles.spotlightLeague}>
-                  <Text style={styles.spotlightFlag}>{spotlightMatch.leagueFlag}</Text>
-                  <Text style={styles.spotlightLeagueText}>{spotlightMatch.leagueName}</Text>
-                </View>
-                <View style={styles.spotlightLivePill}>
-                  <View style={styles.redDot} />
-                  <Text style={[styles.spotlightLiveText, TabularNumStyle]}>
-                    {spotlightMatch.clockDisplay}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.spotlightBody}>
-                <View style={styles.spotlightTeam}>
-                  <TeamBadge team={spotlightMatch.home} size={42} />
-                  <Text style={styles.spotlightTeamName} numberOfLines={1}>
-                    {spotlightMatch.home.name}
-                  </Text>
-                </View>
-
-                <View style={styles.spotlightScoreWrap}>
-                  <Text style={[styles.spotlightScore, TabularNumStyle]}>
-                    {spotlightMatch.homeScore} - {spotlightMatch.awayScore}
-                  </Text>
-                  <Text style={styles.spotlightVenue} numberOfLines={1}>
-                    {spotlightMatch.venue}
-                  </Text>
-                </View>
-
-                <View style={styles.spotlightTeam}>
-                  <TeamBadge team={spotlightMatch.away} size={42} />
-                  <Text style={styles.spotlightTeamName} numberOfLines={1}>
-                    {spotlightMatch.away.name}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.spotlightFooter}>
-                <Text style={styles.spotlightHint}>
-                  Canlı istatistik, 2D kadro ve tribün sohbeti için dokun
-                </Text>
-                <Ionicons name="chevron-forward" size={16} color={Colors.accentBright} />
-              </View>
-            </LinearGradient>
-          </Pressable>
-        )}
-
-        {/* Grouped Leagues */}
-        {groupedLeagues.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Ionicons name="calendar-outline" size={34} color={Colors.textMuted} />
-            <Text style={styles.emptyTitle}>Bu filtrede maç bulunamadı</Text>
-            <Text style={styles.emptySub}>
-              Farklı bir gün seçebilir veya "CANLI" filtresini kapatabilirsin.
+        {isLoadingMatches ? (
+          <View style={styles.stateBox}>
+            <ActivityIndicator size="large" color={theme.green} />
+            <Text style={[styles.stateText, { color: theme.textSecondary }]}>
+              Canlı maçlar yükleniyor...
             </Text>
           </View>
+        ) : fetchError ? (
+          <View style={[styles.stateCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Ionicons name="cloud-offline-outline" size={32} color={theme.red} />
+            <Text style={[styles.stateTitle, { color: theme.textPrimary }]}>
+              Bağlantı Hatası
+            </Text>
+            <Text style={[styles.stateText, { color: theme.textSecondary }]}>{fetchError}</Text>
+            <Pressable
+              onPress={() => loadMatches()}
+              style={[styles.retryBtn, { backgroundColor: theme.headerBg }]}
+            >
+              <Text style={styles.retryBtnText}>Tekrar Dene</Text>
+            </Pressable>
+          </View>
+        ) : groupedLeagues.length === 0 ? (
+          <View style={[styles.stateCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Ionicons name="football-outline" size={32} color={theme.textMuted} />
+            <Text style={[styles.stateTitle, { color: theme.textPrimary }]}>
+              {filterMode === 'live'
+                ? 'Şu an canlı maç bulunmuyor'
+                : filterMode === 'favorites'
+                  ? 'Henüz favori maç seçmedin'
+                  : 'Bu tarihte maç bulunamadı'}
+            </Text>
+            <Text style={[styles.stateText, { color: theme.textSecondary }]}>
+              {filterMode !== 'all'
+                ? 'Tüm maçları görmek için "Tümü" sekmesine geçebilirsin.'
+                : 'Üstteki oklarla önceki veya sonraki günlere bakabilirsin.'}
+            </Text>
+            {filterMode !== 'all' && (
+              <Pressable
+                onPress={() => setFilterMode('all')}
+                style={[styles.retryBtn, { backgroundColor: theme.headerBg }]}
+              >
+                <Text style={styles.retryBtnText}>Tüm Maçları Göster</Text>
+              </Pressable>
+            )}
+          </View>
         ) : (
-          groupedLeagues.map((group) => (
-            <View key={group.leagueId} style={styles.leagueCard}>
-              <View style={styles.leagueHeader}>
-                <Text style={styles.leagueFlag}>{group.leagueFlag}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.leagueName}>{group.leagueName}</Text>
-                  <Text style={styles.leagueCountry}>{group.leagueCountry}</Text>
-                </View>
-                <View style={styles.leagueCountPill}>
-                  <Text style={[styles.leagueCountText, TabularNumStyle]}>
-                    {group.matches.length}
-                  </Text>
-                </View>
-              </View>
+          groupedLeagues.map((grp) => {
+            const key = `${grp.slug}::${grp.name}`;
+            const isCollapsed = Boolean(collapsedLeagues[key]);
+            return (
+              <View key={key} style={[styles.leagueSection, { borderBottomColor: theme.border }]}>
+                {/* Iconic Maçkolik League Band */}
+                <Pressable
+                  onPress={() => toggleCollapse(key)}
+                  style={[styles.leagueBand, { backgroundColor: theme.leagueBandBg }]}
+                >
+                  <Text style={styles.leagueFlag}>{grp.flag}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.leagueName, { color: theme.leagueBandText }]}
+                    >
+                      {grp.country.toUpperCase()} · {grp.name}
+                    </Text>
+                  </View>
 
-              {group.matches.map((match) => (
-                <MatchRow
-                  key={match.id}
-                  match={match}
-                  isFavorite={favoriteMatchIds.includes(match.id)}
-                  onPress={() => router.push(`/match/${match.id}`)}
-                  onToggleFavorite={() => toggleFavoriteMatch(match.id)}
-                />
-              ))}
-            </View>
-          ))
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      router.push({ pathname: '/(tabs)/ligler', params: { league: grp.slug } });
+                    }}
+                    hitSlop={6}
+                    style={[styles.standingsShortcut, { borderColor: theme.borderStrong }]}
+                  >
+                    <Text style={[styles.standingsShortcutText, { color: theme.leagueBandSub }]}>
+                      Puan
+                    </Text>
+                  </Pressable>
+
+                  <Ionicons
+                    name={isCollapsed ? 'chevron-down' : 'chevron-up'}
+                    size={16}
+                    color={theme.leagueBandSub}
+                  />
+                </Pressable>
+
+                {!isCollapsed &&
+                  grp.matches.map((m) => (
+                    <MatchRow
+                      key={m.id}
+                      match={m}
+                      theme={theme}
+                      isFavorite={favoriteMatchIds.includes(m.id)}
+                      showOdds={filterMode === 'iddaa'}
+                      couponSlip={couponSlip}
+                      onPress={() => router.push(`/match/${m.id}`)}
+                      onToggleFavorite={() => toggleFavoriteMatch(m)}
+                      onPickOdd={toggleCouponPick}
+                    />
+                  ))}
+              </View>
+            );
+          })
         )}
 
-        {/* Subtle Hybrid Engine Status Footer */}
-        <View style={styles.statusFooter}>
-          <Ionicons name="radio" size={13} color={Colors.accentBright} />
-          <Text style={styles.statusFooterText}>{dataSourceStatus}</Text>
-        </View>
+        {lastUpdatedText ? (
+          <View style={styles.footerInfo}>
+            <Text style={[styles.footerText, { color: theme.textMuted }, TabularNum]}>
+              Canlı güncelleme aktif (20 sn) · Son veri: {lastUpdatedText}
+            </Text>
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -348,361 +449,199 @@ export default function LiveScoresScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
   header: {
+    paddingHorizontal: 12,
+  },
+  headerTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingBottom: 8,
   },
-  brandRow: {
+  brandWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
   },
-  logoMark: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: Colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
+  liveBeacon: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  brandTitle: {
-    color: Colors.textPrimary,
-    fontSize: 20,
+  brandText: {
+    color: '#FFFFFF',
+    fontSize: 19,
     fontWeight: '900',
-    letterSpacing: -0.4,
+    letterSpacing: 0.4,
   },
   brandSub: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: -2,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  demoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.accentSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.35)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-  },
-  demoBtnText: {
-    color: Colors.accentBright,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
+    letterSpacing: 0.6,
+    marginTop: 2,
   },
-  iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Colors.bgCard,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  headerIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchWrap: {
+  searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginHorizontal: 16,
-    marginBottom: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    backgroundColor: Colors.bgInput,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    marginBottom: 8,
   },
   searchInput: {
     flex: 1,
-    color: Colors.textPrimary,
-    fontSize: 14,
+    color: '#FFFFFF',
+    fontSize: 13.5,
   },
-  sportRow: {
+  sportTabs: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
-    gap: 8,
-    marginBottom: 10,
   },
-  sportPill: {
+  sportTab: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     paddingVertical: 9,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.bgCard,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
   },
-  sportPillActive: {
-    backgroundColor: Colors.accentSoft,
-    borderColor: Colors.accent,
-  },
-  sportEmoji: {
-    fontSize: 14,
-  },
-  sportLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  sportLabelActive: {
-    color: Colors.textPrimary,
+  sportTabText: {
+    fontSize: 11.5,
     fontWeight: '800',
+    letterSpacing: 0.4,
   },
-  sportLiveBadge: {
-    backgroundColor: Colors.bgPill,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+  filterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    gap: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  filterBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
     borderRadius: 6,
   },
-  sportLiveBadgeActive: {
-    backgroundColor: Colors.accent,
-  },
-  sportLiveText: {
-    color: '#04130C',
-    fontSize: 10,
-    fontWeight: '900',
-  },
-  filterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    marginBottom: 10,
-  },
-  datePills: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  dateBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.bgCard,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  dateBtnActive: {
-    backgroundColor: Colors.textPrimary,
-    borderColor: Colors.textPrimary,
-  },
-  dateText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  dateTextActive: {
-    color: Colors.bg,
-    fontWeight: '800',
-  },
-  liveFilterBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.liveSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-  },
-  liveFilterBtnActive: {
-    backgroundColor: Colors.live,
-    borderColor: Colors.live,
-  },
-  redDot: {
+  tinyLiveDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: Colors.live,
   },
-  liveFilterText: {
-    color: Colors.live,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  liveFilterTextActive: {
-    color: '#FFFFFF',
-  },
-  feed: {
-    flex: 1,
-  },
-  feedContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 110,
-    gap: 12,
-  },
-  spotlightCard: {
-    borderRadius: Radius.xl,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.35)',
-  },
-  spotlightTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  spotlightLeague: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  spotlightFlag: {
-    fontSize: 14,
-  },
-  spotlightLeagueText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  spotlightLivePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Colors.liveSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radius.full,
-  },
-  spotlightLiveText: {
-    color: Colors.live,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  spotlightBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  spotlightTeam: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 6,
-  },
-  spotlightTeamName: {
-    color: Colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  spotlightScoreWrap: {
-    alignItems: 'center',
-    paddingHorizontal: 10,
-  },
-  spotlightScore: {
-    color: Colors.textPrimary,
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  spotlightVenue: {
-    color: Colors.textMuted,
-    fontSize: 10.5,
-    marginTop: 2,
-    maxWidth: 120,
-    textAlign: 'center',
-  },
-  spotlightFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.borderStrong,
-    paddingTop: 9,
-  },
-  spotlightHint: {
-    color: Colors.accentBright,
+  filterText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '800',
   },
-  leagueCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: Radius.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  leagueHeader: {
+  dateBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: Colors.bgElevated,
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  dateArrow: {
+    padding: 4,
+  },
+  dateCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dateLabel: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  listContent: {
+    paddingBottom: 110,
+  },
+  leagueSection: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  leagueBand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   leagueFlag: {
-    fontSize: 18,
+    fontSize: 14,
   },
   leagueName: {
-    color: Colors.textPrimary,
-    fontSize: 13.5,
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  standingsShortcut: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    marginRight: 4,
+  },
+  standingsShortcutText: {
+    fontSize: 10,
     fontWeight: '800',
   },
-  leagueCountry: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
+  stateBox: {
+    alignItems: 'center',
+    paddingVertical: 60,
+    gap: 10,
   },
-  leagueCountPill: {
-    backgroundColor: Colors.bgPill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: Radius.full,
-  },
-  leagueCountText: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  emptyCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: Radius.lg,
-    padding: 28,
+  stateCard: {
+    margin: 16,
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 24,
     alignItems: 'center',
     gap: 8,
-    borderWidth: 1,
-    borderColor: Colors.border,
   },
-  emptyTitle: {
-    color: Colors.textPrimary,
+  stateTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
   },
-  emptySub: {
-    color: Colors.textSecondary,
+  stateText: {
     fontSize: 12.5,
     textAlign: 'center',
   },
-  statusFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
+  retryBtn: {
+    marginTop: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 8,
   },
-  statusFooterText: {
-    color: Colors.textMuted,
-    fontSize: 11.5,
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  footerInfo: {
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  footerText: {
+    fontSize: 10.5,
     fontWeight: '600',
   },
 });

@@ -1,94 +1,115 @@
 export type SportType = 'football' | 'basketball' | 'tennis';
 
-export type MatchStatus = 'LIVE' | 'HT' | 'FT' | 'NS';
+export type MatchStatus = 'LIVE' | 'HT' | 'FT' | 'NS' | 'POSTPONED';
+
+export type ThemeMode = 'light' | 'dark';
 
 export interface TeamInfo {
   id: string;
   name: string;
   shortName: string;
+  logo?: string;
   primaryColor: string;
   secondaryColor: string;
-  form?: ('G' | 'B' | 'M')[];
+  form?: string[]; // e.g. ['G', 'B', 'M', 'G', 'G']
 }
 
 export interface MatchEvent {
   id: string;
   minute: string;
   side: 'home' | 'away';
-  type: 'goal' | 'yellow' | 'red' | 'sub' | 'three_pt' | 'dunk' | 'ace' | 'break';
+  type: 'goal' | 'penalty' | 'own_goal' | 'yellow' | 'red' | 'sub' | 'info';
   player: string;
-  assistOrDetail?: string;
+  detail?: string;
 }
 
 export interface MatchStatItem {
   label: string;
-  home: number;
-  away: number;
-  suffix?: string;
+  home: string;
+  away: string;
+  homeNum: number;
+  awayNum: number;
 }
 
 export interface LineupPlayer {
-  number: number;
+  id: string;
+  number: string;
   name: string;
   position: string;
-  rating: number;
-  row: number; // 0 = GK, 1 = DEF, 2 = MID, 3 = AM, 4 = FWD
-  col: number; // 0..1 normalized horizontal position
+  formationPlace?: number;
+  starter: boolean;
   hasGoal?: boolean;
   hasYellow?: boolean;
-  isCaptain?: boolean;
+  hasRed?: boolean;
+  subbedIn?: boolean;
+  subbedOut?: boolean;
 }
 
 export interface TeamLineup {
   formation: string;
-  coach: string;
   starters: LineupPlayer[];
-  bench: { number: number; name: string; position: string }[];
-}
-
-export interface OddsOption {
-  marketKey: string;
-  marketLabel: string;
-  selection: string;
-  odd: number;
+  bench: LineupPlayer[];
 }
 
 export interface MatchOdds {
-  ms1: number;
-  msX?: number; // undefined for tennis / basketball 2-way
-  ms2: number;
-  over25?: number;
-  under25?: number;
-  kgVar?: number;
-  kgYok?: number;
+  provider?: string;
+  ms1?: number;
+  msX?: number;
+  ms2?: number;
+  overLine?: string;
+  overOdd?: number;
+  underOdd?: number;
+  spreadDetail?: string;
 }
 
 export interface Match {
   id: string;
   sport: SportType;
-  leagueId: string;
+  leagueSlug: string; // e.g. 'soccer/tur.1'
   leagueName: string;
   leagueCountry: string;
   leagueFlag: string;
-  dateOffset: number; // -1 = dün, 0 = bugün, 1 = yarın
+  leaguePriority: number;
+  kickoffIso: string;
   kickoffTime: string;
   status: MatchStatus;
-  minute: number; // football min, basketball elapsed min, tennis game count
-  clockDisplay: string; // e.g. "67'", "Q3 04:12", "Set 2 · 4-3"
+  clockDisplay: string; // "67'", "İY", "MS", "20:00", "Ç3 04:12"
   home: TeamInfo;
   away: TeamInfo;
   homeScore: number;
   awayScore: number;
-  periodScores?: { label: string; home: number; away: number }[];
-  venue: string;
+  halfTimeScore?: string; // e.g. "İY 1-0"
+  homeRedCards: number;
+  awayRedCards: number;
+  periodScores?: { label: string; home: string; away: string }[];
+  venue?: string;
+  odds?: MatchOdds;
+  goalFlashSide?: 'home' | 'away' | null;
+}
+
+export interface LastFiveGame {
+  date: string;
+  opponent: string;
+  opponentLogo?: string;
+  score: string;
+  result: 'G' | 'B' | 'M';
+  isHome: boolean;
+}
+
+export interface MatchDetailData {
+  matchId: string;
+  venue?: string;
+  city?: string;
+  attendance?: number;
   referee?: string;
   events: MatchEvent[];
   stats: MatchStatItem[];
   homeLineup?: TeamLineup;
   awayLineup?: TeamLineup;
-  odds: MatchOdds;
-  lastGoalSide?: 'home' | 'away' | null;
-  lastUpdatedAt?: number;
+  homeLastFive: LastFiveGame[];
+  awayLastFive: LastFiveGame[];
+  odds?: MatchOdds;
+  standings: StandingsRow[];
 }
 
 export interface StandingsRow {
@@ -100,27 +121,19 @@ export interface StandingsRow {
   lost: number;
   gf: number;
   ga: number;
+  gd: string;
   points: number;
-  zone?: 'ucl' | 'uel' | 'playoff' | 'relegation';
+  note?: string;
+  zone?: 'ucl' | 'uel' | 'conf' | 'playoff' | 'relegation';
 }
 
-export interface TopScorer {
-  rank: number;
-  player: string;
-  team: TeamInfo;
-  value: number;
-  secondaryValue: number; // assists or rebounds
-}
-
-export interface LeagueTableData {
-  id: string;
+export interface LeagueConfig {
+  slug: string;
+  sport: SportType;
   name: string;
   country: string;
   flag: string;
-  sport: SportType;
-  season: string;
-  rows: StandingsRow[];
-  topScorers: TopScorer[];
+  priority: number;
 }
 
 export interface ChatMessage {
@@ -166,20 +179,12 @@ export interface LiveAlert {
   matchId: string;
   title: string;
   subtitle: string;
-  sport: SportType;
   createdAt: number;
-}
-
-export interface ApiConfig {
-  provider: 'simulation' | 'api-football' | 'football-data';
-  apiKey: string;
-  simulationEnabled: boolean;
 }
 
 export interface NotificationPrefs {
   goals: boolean;
   cards: boolean;
-  kickoff: boolean;
   favoritesOnly: boolean;
   hapticsEnabled: boolean;
 }

@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { TeamInfo } from '../types/sports';
 
 interface TeamBadgeProps {
@@ -7,36 +7,34 @@ interface TeamBadgeProps {
   size?: number;
 }
 
-export function TeamBadge({ team, size = 26 }: TeamBadgeProps) {
-  const fontSize = Math.max(9, Math.round(size * 0.34));
-  const isLightPrimary =
-    team.primaryColor.toUpperCase() === '#E2E8F0' ||
-    team.primaryColor.toUpperCase() === '#CBD5E1' ||
-    team.primaryColor.toUpperCase() === '#FFFFFF';
+export function TeamBadge({ team, size = 22 }: TeamBadgeProps) {
+  const [imgError, setImgError] = useState(false);
 
+  if (team.logo && !imgError) {
+    return (
+      <Image
+        source={{ uri: team.logo }}
+        style={{ width: size, height: size }}
+        resizeMode="contain"
+        onError={() => setImgError(true)}
+      />
+    );
+  }
+
+  const fontSize = Math.max(8, Math.round(size * 0.36));
   return (
     <View
       style={[
-        styles.badge,
+        styles.fallback,
         {
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: team.primaryColor,
-          borderColor: team.secondaryColor,
+          backgroundColor: team.primaryColor || '#0B2239',
         },
       ]}
     >
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.label,
-          {
-            fontSize,
-            color: isLightPrimary ? '#0F172A' : '#FFFFFF',
-          },
-        ]}
-      >
+      <Text numberOfLines={1} style={[styles.label, { fontSize }]}>
         {team.shortName.slice(0, 3)}
       </Text>
     </View>
@@ -44,13 +42,13 @@ export function TeamBadge({ team, size = 26 }: TeamBadgeProps) {
 }
 
 const styles = StyleSheet.create({
-  badge: {
+  fallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
     overflow: 'hidden',
   },
   label: {
+    color: '#FFFFFF',
     fontWeight: '800',
     letterSpacing: -0.3,
   },

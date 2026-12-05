@@ -7,44 +7,52 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CouponSheet } from '../src/components/CouponSheet';
 import { GoalToastBanner } from '../src/components/GoalToastBanner';
 import { useTribunStore } from '../src/store/useTribunStore';
-import { Colors } from '../src/theme/tokens';
+import { getTheme } from '../src/theme/mackolikTheme';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 20_000,
+      retry: 1,
+    },
+  },
+});
 
-function LiveEngineRunner() {
-  const tickLiveSimulation = useTribunStore((s) => s.tickLiveSimulation);
+function RealLivePoller() {
+  const loadMatches = useTribunStore((s) => s.loadMatches);
 
   useEffect(() => {
-    const id = setInterval(() => {
-      tickLiveSimulation();
-    }, 5500);
-    return () => clearInterval(id);
-  }, [tickLiveSimulation]);
+    loadMatches();
+    const timer = setInterval(() => {
+      loadMatches({ silent: true });
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, [loadMatches]);
 
   return null;
 }
 
 export default function RootLayout() {
+  const themeMode = useTribunStore((s) => s.themeMode);
+  const theme = getTheme(themeMode);
+
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <View style={styles.root}>
+        <View style={[styles.root, { backgroundColor: theme.bg }]}>
           <StatusBar style="light" />
-          <LiveEngineRunner />
+          <RealLivePoller />
           <Stack
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: Colors.bg },
+              contentStyle: { backgroundColor: theme.bg },
               animation: 'ios_from_right',
             }}
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen
               name="match/[id]"
-              options={{
-                headerShown: false,
-                presentation: 'card',
-              }}
+              options={{ headerShown: false, presentation: 'card' }}
             />
           </Stack>
           <GoalToastBanner />
@@ -58,6 +66,5 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
 });
