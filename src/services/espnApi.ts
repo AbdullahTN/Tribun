@@ -1,4 +1,5 @@
 import {
+  HeadToHeadMatch,
   LastFiveGame,
   LeagueConfig,
   LineupPlayer,
@@ -47,7 +48,10 @@ export const ALL_STANDINGS_LEAGUES: LeagueConfig[] = [
   FOOTBALL_LEAGUES[6], // Serie A
   FOOTBALL_LEAGUES[7], // Bundesliga
   FOOTBALL_LEAGUES[8], // Ligue 1
+  FOOTBALL_LEAGUES[9], // Eredivisie
+  FOOTBALL_LEAGUES[10], // Liga Portugal
   FOOTBALL_LEAGUES[1], // Şampiyonlar Ligi
+  FOOTBALL_LEAGUES[2], // Avrupa Ligi
   BASKETBALL_LEAGUES[0], // NBA
 ];
 
@@ -93,8 +97,7 @@ function normalizeHex(color?: string, fallback = '#0B2239'): string {
 function formatIstanbulTime(iso?: string): string {
   if (!iso) return '--:--';
   try {
-    const dt = new Date(iso);
-    return dt.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    return new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
   } catch {
     return '--:--';
   }
@@ -105,21 +108,28 @@ function parseOdds(comp: any): MatchOdds | undefined {
   if (!oddObj) return undefined;
 
   const ml = oddObj.moneyline;
-  const ms1 =
-    americanToDecimal(ml?.home?.close?.odds ?? ml?.home?.open?.odds ?? oddObj?.homeTeamOdds?.moneyLine);
-  const ms2 =
-    americanToDecimal(ml?.away?.close?.odds ?? ml?.away?.open?.odds ?? oddObj?.awayTeamOdds?.moneyLine);
-  const msX =
-    americanToDecimal(ml?.draw?.close?.odds ?? ml?.draw?.open?.odds ?? oddObj?.drawOdds?.moneyLine);
+  const ms1 = americanToDecimal(
+    ml?.home?.close?.odds ?? ml?.home?.open?.odds ?? oddObj?.homeTeamOdds?.moneyLine
+  );
+  const ms2 = americanToDecimal(
+    ml?.away?.close?.odds ?? ml?.away?.open?.odds ?? oddObj?.awayTeamOdds?.moneyLine
+  );
+  const msX = americanToDecimal(
+    ml?.draw?.close?.odds ?? ml?.draw?.open?.odds ?? oddObj?.drawOdds?.moneyLine
+  );
 
-  const overOdd = americanToDecimal(oddObj?.total?.over?.close?.odds ?? oddObj?.total?.over?.open?.odds);
-  const underOdd = americanToDecimal(oddObj?.total?.under?.close?.odds ?? oddObj?.total?.under?.open?.odds);
+  const overOdd = americanToDecimal(
+    oddObj?.total?.over?.close?.odds ?? oddObj?.total?.over?.open?.odds
+  );
+  const underOdd = americanToDecimal(
+    oddObj?.total?.under?.close?.odds ?? oddObj?.total?.under?.open?.odds
+  );
   const overLine = oddObj?.overUnder ? String(oddObj.overUnder) : undefined;
 
   if (!ms1 && !ms2 && !overOdd) return undefined;
 
   return {
-    provider: oddObj?.provider?.displayName || oddObj?.provider?.name || 'İddaa',
+    provider: oddObj?.provider?.displayName || oddObj?.provider?.name || 'Canlı Piyasa',
     ms1,
     msX,
     ms2,
@@ -127,13 +137,15 @@ function parseOdds(comp: any): MatchOdds | undefined {
     overOdd,
     underOdd,
     spreadDetail: oddObj?.details,
+    isLiveMarket: true,
   };
 }
 
-function mapMatchStatus(evStatus: any, sport: SportType, kickoffTime: string): {
-  status: MatchStatus;
-  clockDisplay: string;
-} {
+function mapMatchStatus(
+  evStatus: any,
+  sport: SportType,
+  kickoffTime: string
+): { status: MatchStatus; clockDisplay: string } {
   const typeName = String(evStatus?.type?.name ?? '');
   const state = String(evStatus?.type?.state ?? 'pre');
   const shortDetail = String(evStatus?.type?.shortDetail ?? '');
@@ -176,7 +188,12 @@ function parseTeam(compTeam: any): TeamInfo {
   };
 }
 
-function computeSoccerHalfTime(comp: any, homeId: string, awayId: string, status: MatchStatus): string | undefined {
+function computeSoccerHalfTime(
+  comp: any,
+  homeId: string,
+  awayId: string,
+  status: MatchStatus
+): string | undefined {
   if (status === 'NS' || status === 'POSTPONED') return undefined;
   const details = Array.isArray(comp?.details) ? comp.details : [];
   let h = 0;
@@ -184,7 +201,6 @@ function computeSoccerHalfTime(comp: any, homeId: string, awayId: string, status
   details.forEach((d: any) => {
     if (!d?.scoringPlay) return;
     const sec = Number(d?.clock?.value ?? 0);
-    // 1st half goals (<= 45+15 min in period 1; ESPN stores 2nd half starting at 2700s)
     const disp = String(d?.clock?.displayValue ?? '');
     const isFirstHalf = sec <= 2700 || disp.startsWith('45+');
     if (isFirstHalf) {
@@ -217,7 +233,11 @@ function parseScoreboardEvents(json: any, league: LeagueConfig): Match[] {
           const cHome = competitors[0];
           const cAway = competitors[1];
           const kickoffTime = formatIstanbulTime(comp?.date || ev?.date);
-          const { status, clockDisplay } = mapMatchStatus(comp?.status || ev?.status, 'tennis', kickoffTime);
+          const { status, clockDisplay } = mapMatchStatus(
+            comp?.status || ev?.status,
+            'tennis',
+            kickoffTime
+          );
 
           const hSets = Array.isArray(cHome?.linescores) ? cHome.linescores : [];
           const aSets = Array.isArray(cAway?.linescores) ? cAway.linescores : [];
@@ -272,7 +292,6 @@ function parseScoreboardEvents(json: any, league: LeagueConfig): Match[] {
     return results;
   }
 
-  // Football & Basketball
   events.forEach((ev: any) => {
     const comp = ev?.competitions?.[0];
     const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
@@ -290,7 +309,9 @@ function parseScoreboardEvents(json: any, league: LeagueConfig): Match[] {
         ? cHome.linescores.map((ls: any, idx: number) => ({
             label: `${idx + 1}.Ç`,
             home: String(ls?.displayValue ?? ls?.value ?? 0),
-            away: String(cAway?.linescores?.[idx]?.displayValue ?? cAway?.linescores?.[idx]?.value ?? 0),
+            away: String(
+              cAway?.linescores?.[idx]?.displayValue ?? cAway?.linescores?.[idx]?.value ?? 0
+            ),
           }))
         : undefined;
 
@@ -325,10 +346,7 @@ function parseScoreboardEvents(json: any, league: LeagueConfig): Match[] {
   return results;
 }
 
-export async function fetchScoreboardForDate(
-  sport: SportType,
-  date: Date
-): Promise<Match[]> {
+export async function fetchScoreboardForDate(sport: SportType, date: Date): Promise<Match[]> {
   const dateStr = formatDateParam(date);
   const leagues =
     sport === 'football'
@@ -349,12 +367,9 @@ export async function fetchScoreboardForDate(
 
   const all: Match[] = [];
   responses.forEach((r) => {
-    if (r.status === 'fulfilled') {
-      all.push(...r.value);
-    }
+    if (r.status === 'fulfilled') all.push(...r.value);
   });
 
-  // Sort by league priority, then LIVE first, then kickoff time
   all.sort((a, b) => {
     if (a.leaguePriority !== b.leaguePriority) return a.leaguePriority - b.leaguePriority;
     const rank = (s: MatchStatus) => (s === 'LIVE' || s === 'HT' ? 0 : s === 'NS' ? 1 : 2);
@@ -396,7 +411,7 @@ function parseRoster(rosterObj: any): TeamLineup | undefined {
       id: String(p?.athlete?.id ?? Math.random()),
       number: String(p?.jersey ?? '-'),
       name: p?.athlete?.shortName || p?.athlete?.displayName || 'Oyuncu',
-      position: p?.position?.abbreviation || '',
+      position: String(p?.position?.abbreviation || ''),
       formationPlace: p?.formationPlace ? Number(p.formationPlace) : undefined,
       starter: Boolean(p?.starter),
       hasGoal: getStat('totalGoals') > 0,
@@ -409,9 +424,7 @@ function parseRoster(rosterObj: any): TeamLineup | undefined {
 
   return {
     formation: rosterObj.formation || '4-2-3-1',
-    starters: players
-      .filter((p) => p.starter)
-      .sort((a, b) => (a.formationPlace ?? 99) - (b.formationPlace ?? 99)),
+    starters: players.filter((p) => p.starter),
     bench: players.filter((p) => !p.starter),
   };
 }
@@ -434,24 +447,57 @@ function parseLastFive(teamEntry: any): LastFiveGame[] {
   });
 }
 
-function parseStandingsEntries(entries: any[], isBasketball: boolean): StandingsRow[] {
+function parseSeasonSeriesH2H(seriesRaw: any): HeadToHeadMatch[] {
+  const arr = Array.isArray(seriesRaw) ? seriesRaw : seriesRaw ? [seriesRaw] : [];
+  const list: HeadToHeadMatch[] = [];
+  arr.forEach((s: any) => {
+    const events = Array.isArray(s?.events) ? s.events : [];
+    events.slice(0, 6).forEach((ev: any) => {
+      const comps = Array.isArray(ev?.competitors) ? ev.competitors : [];
+      const h = comps.find((c: any) => c.homeAway === 'home') ?? comps[0];
+      const a = comps.find((c: any) => c.homeAway === 'away') ?? comps[1];
+      if (!h || !a) return;
+      list.push({
+        id: String(ev.id ?? Math.random()),
+        date: ev?.date
+          ? new Date(ev.date).toLocaleDateString('tr-TR', {
+              day: '2-digit',
+              month: '2-digit',
+              year: '2-digit',
+            })
+          : '',
+        competition: ev?.competitionName || 'Karşılaşma',
+        homeName: h?.team?.displayName || h?.team?.abbreviation || 'Ev',
+        awayName: a?.team?.displayName || a?.team?.abbreviation || 'Dep',
+        homeLogo: h?.team?.logo,
+        awayLogo: a?.team?.logo,
+        homeScore: Number(h?.score ?? 0) || 0,
+        awayScore: Number(a?.score ?? 0) || 0,
+      });
+    });
+  });
+  return list;
+}
+
+export function parseStandingsEntries(entries: any[], isBasketball: boolean): StandingsRow[] {
   const rows: StandingsRow[] = entries.map((entry: any, index: number) => {
     const stats = Array.isArray(entry?.stats) ? entry.stats : [];
     const getVal = (n: string) => stats.find((s: any) => s.name === n);
-    const rank = Number(getVal('rank')?.value ?? getVal('playoffSeed')?.value ?? index + 1);
+    const rawRank = Number(getVal('rank')?.value ?? getVal('playoffSeed')?.value ?? 0);
     const played = Number(
       getVal('gamesPlayed')?.value ??
-        (Number(getVal('wins')?.value ?? 0) + Number(getVal('losses')?.value ?? 0))
+        Number(getVal('wins')?.value ?? 0) + Number(getVal('losses')?.value ?? 0)
     );
     const won = Number(getVal('wins')?.value ?? 0);
     const drawn = Number(getVal('ties')?.value ?? 0);
     const lost = Number(getVal('losses')?.value ?? 0);
     const gf = Number(getVal('pointsFor')?.value ?? 0);
     const ga = Number(getVal('pointsAgainst')?.value ?? 0);
+    const gdNum = gf - ga;
     const gd =
       getVal('pointDifferential')?.displayValue ??
       getVal('differential')?.displayValue ??
-      String(gf - ga);
+      (gdNum > 0 ? `+${gdNum}` : String(gdNum));
     const points = isBasketball
       ? won * 2 + lost
       : Number(getVal('points')?.value ?? won * 3 + drawn);
@@ -462,17 +508,15 @@ function parseStandingsEntries(entries: any[], isBasketball: boolean): Standings
     else if (noteDesc.includes('europa league')) zone = 'uel';
     else if (noteDesc.includes('conference')) zone = 'conf';
     else if (noteDesc.includes('relegation')) zone = 'relegation';
-    else if (isBasketball && rank <= 6) zone = 'playoff';
-    else if (!isBasketball && rank <= 2) zone = 'ucl';
-    else if (!isBasketball && rank >= entries.length - 2 && entries.length >= 10) zone = 'relegation';
+    else if (isBasketball && rawRank > 0 && rawRank <= 6) zone = 'playoff';
 
     return {
-      rank,
+      rank: rawRank > 0 ? rawRank : index + 1,
       team: {
         id: String(entry?.team?.id ?? index),
         name: entry?.team?.shortDisplayName || entry?.team?.displayName || 'Takım',
         shortName: String(entry?.team?.abbreviation || 'TKM').toUpperCase(),
-        logo: entry?.team?.logos?.[0]?.href,
+        logo: entry?.team?.logos?.[0]?.href || entry?.team?.logo,
         primaryColor: normalizeHex(entry?.team?.color, '#133150'),
         secondaryColor: '#FFFFFF',
       },
@@ -489,8 +533,64 @@ function parseStandingsEntries(entries: any[], isBasketball: boolean): Standings
     };
   });
 
-  rows.sort((a, b) => a.rank - b.rank);
-  return rows;
+  // Ensure proper ranking order even if API omits rank field
+  rows.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (b.points !== a.points) return b.points - a.points;
+    return b.gf - b.ga - (a.gf - a.ga);
+  });
+
+  return rows.map((r, idx) => ({
+    ...r,
+    rank: idx + 1,
+    zone:
+      r.zone ??
+      (isBasketball
+        ? idx < 6
+          ? 'playoff'
+          : undefined
+        : idx < 2
+          ? 'ucl'
+          : idx < 4
+            ? 'uel'
+            : rows.length >= 12 && idx >= rows.length - 3
+              ? 'relegation'
+              : undefined),
+  }));
+}
+
+export async function fetchLeagueStandings(leagueSlug: string): Promise<{
+  seasonName: string;
+  groups: { name: string; rows: StandingsRow[] }[];
+}> {
+  const url = `${BASE_STANDINGS}/${leagueSlug}/standings`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Puan durumu alınamadı (HTTP ${res.status})`);
+  }
+  const json = await res.json();
+  const isBasketball = leagueSlug.startsWith('basketball');
+  const children = Array.isArray(json?.children) ? json.children : [];
+
+  if (children.length > 0) {
+    return {
+      seasonName: json?.seasons?.[0]?.displayName || 'Canlı Sezon',
+      groups: children.map((ch: any) => ({
+        name: ch?.name || 'Genel Sıralama',
+        rows: parseStandingsEntries(ch?.standings?.entries ?? [], isBasketball),
+      })),
+    };
+  }
+
+  return {
+    seasonName: 'Canlı Sezon',
+    groups: [
+      {
+        name: 'Genel Sıralama',
+        rows: parseStandingsEntries(json?.standings?.entries ?? [], isBasketball),
+      },
+    ],
+  };
 }
 
 export async function fetchMatchDetail(
@@ -515,7 +615,6 @@ export async function fetchMatchDetail(
     const isYellow = typeText.includes('yellow');
     const isRed = typeText.includes('red');
     const isSub = typeText.includes('substitution');
-
     if (!isGoal && !isYellow && !isRed && !isSub) return;
 
     const tid = String(ev?.team?.id ?? '');
@@ -563,13 +662,11 @@ export async function fetchMatchDetail(
   const homeBox =
     bTeams.find((t: any) => t.homeAway === 'home' || String(t?.team?.id) === homeTeamId) ??
     bTeams[0];
-  const awayBox =
-    bTeams.find((t: any) => t !== homeBox) ?? bTeams[1];
+  const awayBox = bTeams.find((t: any) => t !== homeBox) ?? bTeams[1];
 
   const stats: MatchStatItem[] = [];
   if (homeBox?.statistics && awayBox?.statistics) {
-    const preferredKeys = Object.keys(STAT_LABEL_TR);
-    preferredKeys.forEach((key) => {
+    Object.keys(STAT_LABEL_TR).forEach((key) => {
       const hs = homeBox.statistics.find((s: any) => s.name === key);
       const as = awayBox.statistics.find((s: any) => s.name === key);
       if (hs && as) {
@@ -595,11 +692,22 @@ export async function fetchMatchDetail(
     lastFiveArr.find((x: any) => String(x?.team?.id) === homeTeamId) ?? lastFiveArr[0];
   const awayL5Obj = lastFiveArr.find((x: any) => x !== homeL5Obj) ?? lastFiveArr[1];
 
-  // 5. Embedded Standings
-  const stGroup = sum?.standings?.groups?.[0]?.standings?.entries ?? [];
-  const standings = parseStandingsEntries(stGroup, isBasketball);
+  // 5. Head-to-Head (seasonseries)
+  const headToHead = parseSeasonSeriesH2H(sum?.seasonseries);
 
-  // 6. Odds
+  // 6. Standings (embedded OR live fallback to /standings endpoint)
+  const stGroup = sum?.standings?.groups?.[0]?.standings?.entries ?? [];
+  let standings = parseStandingsEntries(stGroup, isBasketball);
+  if (standings.length === 0) {
+    try {
+      const fullSt = await fetchLeagueStandings(leagueSlug);
+      standings = fullSt.groups[0]?.rows ?? [];
+    } catch {
+      // ignore
+    }
+  }
+
+  // 7. Odds
   const odds = parseOdds({ odds: sum?.odds ?? sum?.pickcenter });
 
   return {
@@ -614,41 +722,8 @@ export async function fetchMatchDetail(
     awayLineup: parseRoster(awayRosterObj),
     homeLastFive: parseLastFive(homeL5Obj),
     awayLastFive: parseLastFive(awayL5Obj),
+    headToHead,
     odds,
     standings,
-  };
-}
-
-export async function fetchLeagueStandings(leagueSlug: string): Promise<{
-  seasonName: string;
-  groups: { name: string; rows: StandingsRow[] }[];
-}> {
-  const url = `${BASE_STANDINGS}/${leagueSlug}/standings`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Puan durumu alınamadı (HTTP ${res.status})`);
-  }
-  const json = await res.json();
-  const isBasketball = leagueSlug.startsWith('basketball');
-  const children = Array.isArray(json?.children) ? json.children : [];
-
-  if (children.length > 0) {
-    return {
-      seasonName: json?.seasons?.[0]?.displayName || '2026/27',
-      groups: children.map((ch: any) => ({
-        name: ch?.name || 'Genel Sıralama',
-        rows: parseStandingsEntries(ch?.standings?.entries ?? [], isBasketball),
-      })),
-    };
-  }
-
-  return {
-    seasonName: '2026/27',
-    groups: [
-      {
-        name: 'Genel Sıralama',
-        rows: parseStandingsEntries(json?.standings?.entries ?? [], isBasketball),
-      },
-    ],
   };
 }

@@ -9,11 +9,9 @@ import {
 } from '../services/sportsProvider';
 import {
   ChatMessage,
-  CouponPick,
   LiveAlert,
   Match,
   NotificationPrefs,
-  PlacedCoupon,
   SportType,
   TeamInfo,
   ThemeMode,
@@ -21,15 +19,16 @@ import {
 } from '../types/sports';
 import { triggerLightHaptic, triggerMediumHaptic, triggerSuccessHaptic } from '../utils/haptics';
 
-export type MainFilterMode = 'all' | 'live' | 'iddaa' | 'favorites';
+export type MainFilterMode = 'all' | 'live' | 'favorites';
 
 interface TribunState {
-  // Appearance
+  // Appearance & Profile
   themeMode: ThemeMode;
+  forumUsername: string;
 
   // Filters
   selectedSport: SportType;
-  selectedDateIso: string; // YYYY-MM-DD
+  selectedDateIso: string;
   filterMode: MainFilterMode;
   searchQuery: string;
 
@@ -50,12 +49,6 @@ interface TribunState {
   activeAlert: LiveAlert | null;
   notificationPrefs: NotificationPrefs;
 
-  // Sanal Kupon
-  couponSlip: CouponPick[];
-  placedCoupons: PlacedCoupon[];
-  virtualBalance: number;
-  isCouponSheetOpen: boolean;
-
   // Forum & Predictions
   chatMessages: ChatMessage[];
   predictions: Record<string, UserPrediction>;
@@ -63,6 +56,7 @@ interface TribunState {
 
   // Actions
   toggleTheme: () => void;
+  setForumUsername: (name: string) => void;
   setSelectedSport: (sport: SportType) => void;
   shiftDate: (deltaDays: number) => void;
   setDateIso: (iso: string) => void;
@@ -76,12 +70,6 @@ interface TribunState {
   toggleFavoriteTeam: (team: TeamInfo) => void;
   dismissAlert: () => void;
   updateNotificationPrefs: (patch: Partial<NotificationPrefs>) => void;
-
-  toggleCouponPick: (pick: CouponPick) => void;
-  removeCouponPick: (matchId: string) => void;
-  clearCouponSlip: () => void;
-  setCouponSheetOpen: (open: boolean) => void;
-  placeCoupon: (stake: number) => { ok: boolean; message: string };
 
   addChatMessage: (matchId: string, text: string, teamTag?: string) => void;
   toggleChatLike: (messageId: string) => void;
@@ -104,7 +92,8 @@ export function isoToDate(iso: string): Date {
 export const useTribunStore = create<TribunState>()(
   persist(
     (set, get) => ({
-      themeMode: 'light', // Classic iconic Maçkolik Navy + Crisp White default
+      themeMode: 'light',
+      forumUsername: 'TribünÜyesi',
 
       selectedSport: 'football',
       selectedDateIso: todayIso(),
@@ -131,11 +120,6 @@ export const useTribunStore = create<TribunState>()(
         hapticsEnabled: true,
       },
 
-      couponSlip: [],
-      placedCoupons: [],
-      virtualBalance: 2500,
-      isCouponSheetOpen: false,
-
       chatMessages: [],
       predictions: {},
       userPoints: 1000,
@@ -143,6 +127,11 @@ export const useTribunStore = create<TribunState>()(
       toggleTheme: () => {
         triggerLightHaptic(get().notificationPrefs.hapticsEnabled);
         set((s) => ({ themeMode: s.themeMode === 'light' ? 'dark' : 'light' }));
+      },
+
+      setForumUsername: (name) => {
+        const clean = name.trim();
+        if (clean) set({ forumUsername: clean.slice(0, 22) });
       },
 
       setSelectedSport: (sport) => {
@@ -210,7 +199,6 @@ export const useTribunStore = create<TribunState>()(
             apiConfig
           );
 
-          // Compare scores against previous snapshot for real live goal alerts
           const prevMap = new Map(prevMatches.map((m) => [m.id, m]));
           let detectedAlert: LiveAlert | null = null;
 
@@ -302,59 +290,6 @@ export const useTribunStore = create<TribunState>()(
       updateNotificationPrefs: (patch) =>
         set((s) => ({ notificationPrefs: { ...s.notificationPrefs, ...patch } })),
 
-      toggleCouponPick: (pick) => {
-        triggerLightHaptic(get().notificationPrefs.hapticsEnabled);
-        const slip = get().couponSlip;
-        const exact = slip.find(
-          (p) =>
-            p.matchId === pick.matchId &&
-            p.marketLabel === pick.marketLabel &&
-            p.selection === pick.selection
-        );
-        if (exact) {
-          set({ couponSlip: slip.filter((p) => p.matchId !== pick.matchId) });
-          return;
-        }
-        const filtered = slip.filter((p) => p.matchId !== pick.matchId);
-        set({ couponSlip: [...filtered, pick] });
-      },
-
-      removeCouponPick: (matchId) =>
-        set((s) => ({ couponSlip: s.couponSlip.filter((p) => p.matchId !== matchId) })),
-
-      clearCouponSlip: () => set({ couponSlip: [] }),
-
-      setCouponSheetOpen: (open) => set({ isCouponSheetOpen: open }),
-
-      placeCoupon: (stake) => {
-        const { couponSlip, virtualBalance, notificationPrefs } = get();
-        if (couponSlip.length === 0) {
-          return { ok: false, message: 'Kuponuna en az 1 maç eklemelisin.' };
-        }
-        if (stake <= 0 || stake > virtualBalance) {
-          return { ok: false, message: 'Yetersiz sanal bakiye.' };
-        }
-        const totalOdd = Number(couponSlip.reduce((acc, p) => acc * p.odd, 1).toFixed(2));
-        const potentialReturn = Math.round(stake * totalOdd);
-        const newCoupon: PlacedCoupon = {
-          id: `KPN-${Math.floor(1000 + Math.random() * 9000)}`,
-          createdAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
-          picks: [...couponSlip],
-          stake,
-          totalOdd,
-          potentialReturn,
-          status: 'PENDING',
-        };
-        triggerSuccessHaptic(notificationPrefs.hapticsEnabled);
-        set((s) => ({
-          placedCoupons: [newCoupon, ...s.placedCoupons],
-          couponSlip: [],
-          virtualBalance: s.virtualBalance - stake,
-          isCouponSheetOpen: false,
-        }));
-        return { ok: true, message: `Kupon onaylandı! Olası kazanç: ${potentialReturn} TP` };
-      },
-
       addChatMessage: (matchId, text, teamTag) => {
         const trimmed = text.trim();
         if (!trimmed) return;
@@ -362,11 +297,10 @@ export const useTribunStore = create<TribunState>()(
         const msg: ChatMessage = {
           id: `msg-${Date.now()}`,
           matchId,
-          author: 'Tribün Üyesi',
-          badge: '⭐ Forum',
+          author: get().forumUsername || 'TribünÜyesi',
           teamTag,
           text: trimmed,
-          timestamp: 'Az önce',
+          timestamp: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
           likes: 0,
         };
         set((s) => ({ chatMessages: [msg, ...s.chatMessages] }));
@@ -408,15 +342,14 @@ export const useTribunStore = create<TribunState>()(
       },
     }),
     {
-      name: 'tribun-mackolik-v2',
+      name: 'tribun-mackolik-v3',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
         themeMode: s.themeMode,
+        forumUsername: s.forumUsername,
         apiConfig: s.apiConfig,
         favoriteMatchIds: s.favoriteMatchIds,
         favoriteTeams: s.favoriteTeams,
-        placedCoupons: s.placedCoupons,
-        virtualBalance: s.virtualBalance,
         predictions: s.predictions,
         userPoints: s.userPoints,
         notificationPrefs: s.notificationPrefs,

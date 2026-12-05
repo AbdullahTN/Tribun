@@ -67,7 +67,6 @@ export default function MackolikLiveScoresScreen() {
   const apiWarning = useTribunStore((s) => s.apiWarning);
   const favoriteMatchIds = useTribunStore((s) => s.favoriteMatchIds);
   const favoriteTeams = useTribunStore((s) => s.favoriteTeams);
-  const couponSlip = useTribunStore((s) => s.couponSlip);
 
   const toggleTheme = useTribunStore((s) => s.toggleTheme);
   const setSelectedSport = useTribunStore((s) => s.setSelectedSport);
@@ -77,7 +76,6 @@ export default function MackolikLiveScoresScreen() {
   const setSearchQuery = useTribunStore((s) => s.setSearchQuery);
   const loadMatches = useTribunStore((s) => s.loadMatches);
   const toggleFavoriteMatch = useTribunStore((s) => s.toggleFavoriteMatch);
-  const toggleCouponPick = useTribunStore((s) => s.toggleCouponPick);
 
   const liveCount = useMemo(
     () => matches.filter((m) => m.status === 'LIVE' || m.status === 'HT').length,
@@ -88,7 +86,6 @@ export default function MackolikLiveScoresScreen() {
     const q = searchQuery.trim().toLowerCase();
     return matches.filter((m) => {
       if (filterMode === 'live' && m.status !== 'LIVE' && m.status !== 'HT') return false;
-      if (filterMode === 'iddaa' && (!m.odds || (!m.odds.ms1 && !m.odds.ms2))) return false;
       if (filterMode === 'favorites') {
         const isFav =
           favoriteMatchIds.includes(m.id) ||
@@ -145,7 +142,6 @@ export default function MackolikLiveScoresScreen() {
   const FILTER_TABS: { key: MainFilterMode; label: string }[] = [
     { key: 'all', label: `Tümü (${matches.length})` },
     { key: 'live', label: `Canlı (${liveCount})` },
-    { key: 'iddaa', label: 'İddaa' },
     { key: 'favorites', label: 'Favoriler' },
   ];
 
@@ -258,11 +254,7 @@ export default function MackolikLiveScoresScreen() {
               style={[
                 styles.filterBtn,
                 active && {
-                  backgroundColor: isLiveTab
-                    ? theme.red
-                    : tab.key === 'iddaa'
-                      ? theme.green
-                      : theme.headerBg,
+                  backgroundColor: isLiveTab ? theme.red : theme.headerBg,
                 },
               ]}
             >
@@ -424,11 +416,8 @@ export default function MackolikLiveScoresScreen() {
                       match={m}
                       theme={theme}
                       isFavorite={favoriteMatchIds.includes(m.id)}
-                      showOdds={filterMode === 'iddaa'}
-                      couponSlip={couponSlip}
                       onPress={() => router.push(`/match/${m.id}`)}
                       onToggleFavorite={() => toggleFavoriteMatch(m)}
-                      onPickOdd={toggleCouponPick}
                     />
                   ))}
               </View>

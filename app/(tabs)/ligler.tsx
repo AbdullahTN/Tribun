@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,7 +14,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TeamBadge } from '../../src/components/TeamBadge';
 import { ALL_STANDINGS_LEAGUES } from '../../src/services/espnApi';
-import { fetchStandingsUnified } from '../../src/services/sportsProvider';
+import {
+  applyLiveMatchesToStandings,
+  fetchStandingsUnified,
+  mapLeagueSlugToEspn,
+} from '../../src/services/sportsProvider';
 import { useTribunStore } from '../../src/store/useTribunStore';
 import { getTheme, TabularNum } from '../../src/theme/mackolikTheme';
 import { StandingsRow } from '../../src/types/sports';
@@ -25,12 +29,15 @@ export default function LiglerScreen() {
   const themeMode = useTribunStore((s) => s.themeMode);
   const theme = getTheme(themeMode);
   const apiConfig = useTribunStore((s) => s.apiConfig);
+  const liveMatches = useTribunStore((s) => s.matches);
 
   const [selectedSlug, setSelectedSlug] = useState(ALL_STANDINGS_LEAGUES[0].slug);
 
   useEffect(() => {
-    if (params.league && ALL_STANDINGS_LEAGUES.some((l) => l.slug === params.league)) {
-      setSelectedSlug(params.league);
+    if (!params.league) return;
+    const mapped = mapLeagueSlugToEspn(params.league) ?? params.league;
+    if (ALL_STANDINGS_LEAGUES.some((l) => l.slug === mapped)) {
+      setSelectedSlug(mapped);
     }
   }, [params.league]);
 
@@ -41,7 +48,17 @@ export default function LiglerScreen() {
   const { data, isLoading, isRefetching, error, refetch } = useQuery({
     queryKey: ['standings', selectedSlug, apiConfig.provider],
     queryFn: () => fetchStandingsUnified(selectedSlug, apiConfig),
+    refetchInterval: 30_000,
   });
+
+  const liveGroups = useMemo(
+    () =>
+      (data?.groups ?? []).map((g) => ({
+        name: g.name,
+        rows: applyLiveMatchesToStandings(g.rows, liveMatches),
+      })),
+    [data?.groups, liveMatches]
+  );
 
   const getZoneColor = (zone?: StandingsRow['zone']) => {
     if (zone === 'ucl' || zone === 'playoff') return theme.green;
@@ -53,15 +70,25 @@ export default function LiglerScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
-      {/* Maçkolik Navy Header */}
       <View style={[styles.header, { backgroundColor: theme.headerBg, paddingTop: insets.top + 10 }]}>
-        <Text style={styles.headerTitle}>Puan Durumu</Text>
-        <Text style={[styles.headerSub, { color: theme.headerMuted }]}>
-          {activeLeague.flag} {activeLeague.name} · {data?.seasonName || 'Canlı Tablo'}
-        </Text>
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.headerTitle}>Canlı Puan Durumu</Text>
+            <Text style={[styles.headerSub, { color: theme.headerMuted }]}>
+              {activeLeague.flag} {activeLeague.name} · {data?.seasonName || 'Canlı Tablo'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              refetch();
+            }}
+            style={[styles.refreshBtn, { backgroundColor: theme.headerSurface }]}
+          >
+            <Ionicons name="refresh" size={17} color="#FFFFFF" />
+          </Pressable>
+        </View>
       </View>
 
-      {/* League Selector Strip */}
       <View style={[styles.pillsWrap, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <ScrollView
           horizontal
@@ -83,12 +110,7 @@ export default function LiglerScreen() {
                 ]}
               >
                 <Text style={{ fontSize: 13 }}>{lg.flag}</Text>
-                <Text
-                  style={[
-                    styles.pillText,
-                    { color: active ? '#FFFFFF' : theme.textSecondary },
-                  ]}
-                >
+                <Text style={[styles.pillText, { color: active ? '#FFFFFF' : theme.textSecondary }]}>
                   {lg.name}
                 </Text>
               </Pressable>
@@ -125,21 +147,21 @@ export default function LiglerScreen() {
               Puan durumu yüklenemedi
             </Text>
             <Pressable
-              onPress={() => refetch()}
+              onPress={() => {
+                refetch();
+              }}
               style={[styles.retryBtn, { backgroundColor: theme.headerBg }]}
             >
-              <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12.5 }}>
-                Tekrar Dene
-              </Text>
+              <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12.5 }}>Tekrar Dene</Text>
             </Pressable>
           </View>
         ) : (
-          (data?.groups ?? []).map((group) => (
+          liveGroups.map((group) => (
             <View
               key={group.name}
               style={[styles.tableCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
             >
-              {data && data.groups.length > 1 && (
+              {liveGroups.length > 1 && (
                 <View style={[styles.groupTitleBar, { backgroundColor: theme.headerBg }]}>
                   <Text style={styles.groupTitleText}>{group.name}</Text>
                 </View>
@@ -161,25 +183,28 @@ export default function LiglerScreen() {
               {group.rows.map((row) => (
                 <View
                   key={`${group.name}-${row.team.id}`}
-                  style={[styles.tableRow, { borderTopColor: theme.border }]}
+                  style={[
+                    styles.tableRow,
+                    {
+                      borderTopColor: theme.border,
+                      backgroundColor: row.isLivePlaying ? theme.greenSoft : 'transparent',
+                    },
+                  ]}
                 >
-                  <View
-                    style={[
-                      styles.zoneBar,
-                      { backgroundColor: getZoneColor(row.zone) },
-                    ]}
-                  />
+                  <View style={[styles.zoneBar, { backgroundColor: getZoneColor(row.zone) }]} />
                   <Text style={[styles.rankCell, { color: theme.textSecondary }, TabularNum]}>
                     {row.rank}
                   </Text>
                   <View style={styles.teamCell}>
                     <TeamBadge team={row.team} size={20} />
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.teamName, { color: theme.textPrimary }]}
-                    >
+                    <Text numberOfLines={1} style={[styles.teamName, { color: theme.textPrimary }]}>
                       {row.team.name}
                     </Text>
+                    {row.isLivePlaying && (
+                      <View style={[styles.liveBadge, { backgroundColor: theme.red }]}>
+                        <Text style={styles.liveBadgeText}>CANLI</Text>
+                      </View>
+                    )}
                   </View>
                   <Text style={[styles.numCell, { color: theme.textSecondary }, TabularNum]}>
                     {row.played}
@@ -207,7 +232,6 @@ export default function LiglerScreen() {
           ))
         )}
 
-        {/* Legend */}
         <View style={styles.legendRow}>
           <View style={styles.legendItem}>
             <View style={[styles.dot, { backgroundColor: theme.green }]} />
@@ -236,8 +260,16 @@ export default function LiglerScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: { paddingHorizontal: 14, paddingBottom: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900' },
   headerSub: { fontSize: 11.5, fontWeight: '700', marginTop: 2 },
+  refreshBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pillsWrap: { borderBottomWidth: StyleSheet.hairlineWidth },
   pillsContent: { paddingHorizontal: 10, paddingVertical: 8, gap: 7 },
   pill: {
@@ -250,15 +282,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   pillText: { fontSize: 11.5, fontWeight: '800' },
-  scrollContent: { padding: 10, paddingBottom: 110, gap: 12 },
+  scrollContent: { padding: 10, paddingBottom: 90, gap: 12 },
   centerState: { paddingVertical: 60, alignItems: 'center', gap: 10 },
-  errorCard: {
-    borderRadius: 10,
-    borderWidth: 1,
-    padding: 24,
-    alignItems: 'center',
-    gap: 10,
-  },
+  errorCard: { borderRadius: 10, borderWidth: 1, padding: 24, alignItems: 'center', gap: 10 },
   retryBtn: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
   tableCard: { borderRadius: 8, borderWidth: 1, overflow: 'hidden' },
   groupTitleBar: { paddingHorizontal: 10, paddingVertical: 7 },
@@ -278,6 +304,8 @@ const styles = StyleSheet.create({
   rankCell: { width: 24, textAlign: 'center', fontSize: 11.5, fontWeight: '800' },
   teamCell: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 4 },
   teamName: { fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
+  liveBadge: { paddingHorizontal: 4, paddingVertical: 1, borderRadius: 3 },
+  liveBadgeText: { color: '#FFFFFF', fontSize: 8.5, fontWeight: '900' },
   numCell: { width: 27, textAlign: 'center', fontSize: 11.5, fontWeight: '600' },
   ptsCell: { width: 32, textAlign: 'center', fontSize: 13, fontWeight: '900' },
   legendRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingHorizontal: 4 },

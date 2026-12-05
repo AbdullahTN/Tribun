@@ -26,10 +26,11 @@ export default function ProfilScreen() {
   const theme = getTheme(themeMode);
 
   const toggleTheme = useTribunStore((s) => s.toggleTheme);
+  const forumUsername = useTribunStore((s) => s.forumUsername);
+  const setForumUsername = useTribunStore((s) => s.setForumUsername);
   const userPoints = useTribunStore((s) => s.userPoints);
-  const virtualBalance = useTribunStore((s) => s.virtualBalance);
   const predictions = useTribunStore((s) => s.predictions);
-  const placedCoupons = useTribunStore((s) => s.placedCoupons);
+  const favoriteMatchIds = useTribunStore((s) => s.favoriteMatchIds);
   const apiConfig = useTribunStore((s) => s.apiConfig);
   const activeSourceLabel = useTribunStore((s) => s.activeSourceLabel);
   const lastUpdatedText = useTribunStore((s) => s.lastUpdatedText);
@@ -37,6 +38,7 @@ export default function ProfilScreen() {
   const updateApiConfig = useTribunStore((s) => s.updateApiConfig);
   const loadMatches = useTribunStore((s) => s.loadMatches);
 
+  const [nameDraft, setNameDraft] = useState(forumUsername);
   const [afKeyDraft, setAfKeyDraft] = useState(apiConfig.apiFootballKey);
   const [fdKeyDraft, setFdKeyDraft] = useState(apiConfig.footballDataKey);
   const [showKey, setShowKey] = useState(false);
@@ -60,8 +62,7 @@ export default function ProfilScreen() {
   const handleTest = async () => {
     setIsTesting(true);
     setTestResult(null);
-    const draft = buildDraftConfig();
-    const res = await testApiConnection(draft);
+    const res = await testApiConnection(buildDraftConfig());
     setTestResult(res);
     setIsTesting(false);
   };
@@ -97,14 +98,43 @@ export default function ProfilScreen() {
             <Text style={[styles.kpiLbl, { color: theme.textSecondary }]}>Tahmin Puanı</Text>
           </View>
           <View style={[styles.kpiCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.kpiVal, { color: theme.yellow }, TabularNum]}>{virtualBalance}</Text>
-            <Text style={[styles.kpiLbl, { color: theme.textSecondary }]}>Sanal TP</Text>
+            <Text style={[styles.kpiVal, { color: theme.blue }, TabularNum]}>{predCount}</Text>
+            <Text style={[styles.kpiLbl, { color: theme.textSecondary }]}>Skor Tahmini</Text>
           </View>
           <View style={[styles.kpiCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.kpiVal, { color: theme.blue }, TabularNum]}>
-              {predCount}/{placedCoupons.length}
+            <Text style={[styles.kpiVal, { color: theme.yellow }, TabularNum]}>
+              {favoriteMatchIds.length}
             </Text>
-            <Text style={[styles.kpiLbl, { color: theme.textSecondary }]}>Tahmin/Kupon</Text>
+            <Text style={[styles.kpiLbl, { color: theme.textSecondary }]}>Favori Maç</Text>
+          </View>
+        </View>
+
+        {/* Forum Nickname Card */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+            Canlı Forum Kullanıcı Adı
+          </Text>
+          <View style={styles.nameRow}>
+            <TextInput
+              value={nameDraft}
+              onChangeText={setNameDraft}
+              placeholder="Forum adın..."
+              placeholderTextColor={theme.textMuted}
+              style={[
+                styles.nameInput,
+                {
+                  backgroundColor: theme.surfaceAlt,
+                  borderColor: theme.borderStrong,
+                  color: theme.textPrimary,
+                },
+              ]}
+            />
+            <Pressable
+              onPress={() => setForumUsername(nameDraft)}
+              style={[styles.saveNameBtn, { backgroundColor: theme.headerBg }]}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>Kaydet</Text>
+            </Pressable>
           </View>
         </View>
 
@@ -121,7 +151,6 @@ export default function ProfilScreen() {
             football-data.org anahtarını bağlayabilir, test edip anında kullanabilirsin.
           </Text>
 
-          {/* Provider Selector */}
           <View style={styles.provRow}>
             {[
               { id: 'espn' as const, label: 'Ücretsiz (ESPN)' },
@@ -143,10 +172,7 @@ export default function ProfilScreen() {
                 >
                   <Text
                     numberOfLines={1}
-                    style={[
-                      styles.provText,
-                      { color: active ? '#FFFFFF' : theme.textSecondary },
-                    ]}
+                    style={[styles.provText, { color: active ? '#FFFFFF' : theme.textSecondary }]}
                   >
                     {p.label}
                   </Text>
@@ -155,12 +181,9 @@ export default function ProfilScreen() {
             })}
           </View>
 
-          {/* API-Football Inputs */}
           {apiConfig.provider === 'api-football' && (
             <View style={styles.keyBox}>
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                Bağlantı Tipi
-              </Text>
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Bağlantı Tipi</Text>
               <View style={styles.modeRow}>
                 {[
                   { id: 'direct' as const, label: 'API-Sports (Direct)' },
@@ -225,7 +248,6 @@ export default function ProfilScreen() {
             </View>
           )}
 
-          {/* football-data.org Inputs */}
           {apiConfig.provider === 'football-data' && (
             <View style={styles.keyBox}>
               <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
@@ -258,8 +280,17 @@ export default function ProfilScreen() {
             </View>
           )}
 
-          {/* Auto Fallback Switch */}
-          <View style={[styles.row, { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }]}>
+          <View
+            style={[
+              styles.row,
+              {
+                marginTop: 12,
+                paddingTop: 10,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: theme.border,
+              },
+            ]}
+          >
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={{ color: theme.textPrimary, fontSize: 12.5, fontWeight: '700' }}>
                 Otomatik Ücretsiz Yedek (Fallback)
@@ -276,7 +307,6 @@ export default function ProfilScreen() {
             />
           </View>
 
-          {/* Action Buttons: Test & Save */}
           <View style={styles.btnRow}>
             <Pressable
               onPress={handleTest}
@@ -316,7 +346,6 @@ export default function ProfilScreen() {
             </Pressable>
           </View>
 
-          {/* Test Result Banner */}
           {testResult && (
             <View
               style={[
@@ -387,7 +416,7 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 14, paddingBottom: 12 },
   headerTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900' },
   headerSub: { fontSize: 11.5, marginTop: 2 },
-  content: { padding: 12, paddingBottom: 110, gap: 12 },
+  content: { padding: 12, paddingBottom: 90, gap: 12 },
   kpiRow: { flexDirection: 'row', gap: 8 },
   kpiCard: {
     flex: 1,
@@ -401,6 +430,21 @@ const styles = StyleSheet.create({
   card: { borderRadius: 8, borderWidth: 1, padding: 14 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   cardTitle: { fontSize: 14.5, fontWeight: '900', marginBottom: 10 },
+  nameRow: { flexDirection: 'row', gap: 8 },
+  nameInput: {
+    flex: 1,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+  },
+  saveNameBtn: {
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   provRow: { flexDirection: 'row', gap: 6, marginTop: 12 },
   provBtn: {
     flex: 1,

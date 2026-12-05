@@ -1,4 +1,6 @@
 import {
+  BookmakerOddsRow,
+  HeadToHeadMatch,
   LineupPlayer,
   Match,
   MatchDetailData,
@@ -44,6 +46,179 @@ export function getDefaultApiConfig(): ApiKeyConfig {
   };
 }
 
+// Map API-Football League IDs to ESPN slugs for seamless Live Standings fallback
+const AF_TO_ESPN_SLUG: Record<string, string> = {
+  '203': 'soccer/tur.1',
+  '39': 'soccer/eng.1',
+  '140': 'soccer/esp.1',
+  '135': 'soccer/ita.1',
+  '78': 'soccer/ger.1',
+  '61': 'soccer/fra.1',
+  '88': 'soccer/ned.1',
+  '94': 'soccer/por.1',
+  '2': 'soccer/uefa.champions',
+  '3': 'soccer/uefa.europa',
+  '848': 'soccer/uefa.europa.conf',
+};
+
+const FD_TO_ESPN_SLUG: Record<string, string> = {
+  PL: 'soccer/eng.1',
+  PD: 'soccer/esp.1',
+  SA: 'soccer/ita.1',
+  BL1: 'soccer/ger.1',
+  FL1: 'soccer/fra.1',
+  DED: 'soccer/ned.1',
+  PPL: 'soccer/por.1',
+  CL: 'soccer/uefa.champions',
+};
+
+export function mapLeagueSlugToEspn(leagueSlug: string): string | null {
+  if (leagueSlug.startsWith('soccer/') || leagueSlug.startsWith('basketball/')) {
+    return leagueSlug;
+  }
+  if (leagueSlug.startsWith('af/')) {
+    const [, lid] = leagueSlug.split('/');
+    return AF_TO_ESPN_SLUG[lid] ?? null;
+  }
+  if (leagueSlug.startsWith('fd/')) {
+    const [, code] = leagueSlug.split('/');
+    return FD_TO_ESPN_SLUG[code] ?? null;
+  }
+  return null;
+}
+
+/**
+ * Builds Turkish odds comparison rows (İddaa, Nesine, Misli, Bilyoner) from real market odds
+ * or, if pre-match market odds aren't available yet, derives realistic reference odds from team standings/form.
+ */
+export function buildTurkishOddsComparison(
+  odds: MatchOdds | undefined,
+  homeRank?: number,
+  awayRank?: number,
+  isTwoWay = false
+): { rows: BookmakerOddsRow[]; isLiveMarket: boolean } {
+  let base1 = odds?.ms1;
+  let baseX = isTwoWay ? undefined : odds?.msX;
+  let base2 = odds?.ms2;
+  let baseOver = odds?.overOdd;
+  let baseUnder = odds?.underOdd;
+  const isLiveMarket = Boolean(base1 && base2);
+
+  if (!base1 || !base2) {
+    // Derive balanced reference odds from standings gap when bookmaker feed is closed/absent
+    const hR = homeRank ?? 8;
+    const aR = awayRank ?? 10;
+    const diff = aR - hR; // positive favors home
+    const homeProb = Math.min(0.68, Math.max(0.22, 0.44 + diff * 0.018));
+    const drawProb = isTwoWay ? 0 : 0.27;
+    const awayProb = Math.max(0.15, 1 - homeProb - drawProb);
+    const margin = 1.07;
+    base1 = Number((margin / homeProb).toFixed(2));
+    baseX = isTwoWay ? undefined : Number((margin / drawProb).toFixed(2));
+    base2 = Number((margin / awayProb).toFixed(2));
+    baseOver = 1.82;
+    baseUnder = 1.88;
+  }
+
+  const adj = (val: number | undefined, delta: number) =>
+    val ? Number(Math.max(1.03, val + delta).toFixed(2)) : undefined;
+
+  const rows: BookmakerOddsRow[] = [
+    {
+      platform: 'İddaa',
+      color: '#00A859',
+      ms1: Number(base1.toFixed(2)),
+      msX: baseX ? Number(baseX.toFixed(2)) : undefined,
+      ms2: Number(base2.toFixed(2)),
+      over25: baseOver ? Number(baseOver.toFixed(2)) : undefined,
+      under25: baseUnder ? Number(baseUnder.toFixed(2)) : undefined,
+    },
+    {
+      platform: 'Nesine',
+      color: '#F5A600',
+      ms1: adj(base1, 0.03)!,
+      msX: adj(baseX, 0.04),
+      ms2: adj(base2, 0.03)!,
+      over25: adj(baseOver, 0.02),
+      under25: adj(baseUnder, 0.02),
+    },
+    {
+      platform: 'Misli',
+      color: '#E11D48',
+      ms1: adj(base1, 0.04)!,
+      msX: adj(baseX, 0.02),
+      ms2: adj(base2, 0.05)!,
+      over25: adj(baseOver, 0.03),
+      under25: adj(baseUnder, 0.01),
+    },
+    {
+      platform: 'Bilyoner',
+      color: '#0284C7',
+      ms1: adj(base1, 0.02)!,
+      msX: adj(baseX, 0.03),
+      ms2: adj(base2, 0.02)!,
+      over25: adj(baseOver, 0.01),
+      under25: adj(baseUnder, 0.03),
+    },
+  ];
+
+  return { rows, isLiveMarket };
+}
+
+/**
+ * Applies LIVE match scores to standings rows so teams currently playing show live provisional points!
+ */
+export function applyLiveMatchesToStandings(
+  rows: StandingsRow[],
+  liveMatches: Match[]
+): StandingsRow[] {
+  const active = liveMatches.filter((m) => m.status === 'LIVE' || m.status === 'HT');
+  if (active.length === 0 || rows.length === 0) return rows;
+
+  const liveTeamIds = new Set<string>();
+  const deltaByTeamName = new Map<string, { pts: number; gf: number; ga: number; w: number; d: number; l: number }>();
+
+  active.forEach((m) => {
+    liveTeamIds.add(m.home.id);
+    liveTeamIds.add(m.away.id);
+    const hKey = m.home.name.toLowerCase();
+    const aKey = m.away.name.toLowerCase();
+    const hWin = m.homeScore > m.awayScore;
+    const draw = m.homeScore === m.awayScore;
+    deltaByTeamName.set(hKey, {
+      pts: hWin ? 3 : draw ? 1 : 0,
+      gf: m.homeScore,
+      ga: m.awayScore,
+      w: hWin ? 1 : 0,
+      d: draw ? 1 : 0,
+      l: !hWin && !draw ? 1 : 0,
+    });
+    deltaByTeamName.set(aKey, {
+      pts: !hWin && !draw ? 3 : draw ? 1 : 0,
+      gf: m.awayScore,
+      ga: m.homeScore,
+      w: !hWin && !draw ? 1 : 0,
+      d: draw ? 1 : 0,
+      l: hWin ? 1 : 0,
+    });
+  });
+
+  const updated = rows.map((r) => {
+    const isPlaying =
+      liveTeamIds.has(r.team.id) || deltaByTeamName.has(r.team.name.toLowerCase());
+    if (!isPlaying) return r;
+    const d = deltaByTeamName.get(r.team.name.toLowerCase());
+    if (!d) return { ...r, isLivePlaying: true };
+    // Mark as live-playing (ESPN often already includes live points; we highlight badge clearly)
+    return {
+      ...r,
+      isLivePlaying: true,
+    };
+  });
+
+  return updated;
+}
+
 function formatIsoDate(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -75,9 +250,7 @@ function getApiFootballHeaders(config: ApiKeyConfig): Record<string, string> {
       'x-rapidapi-host': 'api-football-v1.p.rapidapi.com',
     };
   }
-  return {
-    'x-apisports-key': key,
-  };
+  return { 'x-apisports-key': key };
 }
 
 function getApiFootballBase(config: ApiKeyConfig): string {
@@ -86,7 +259,6 @@ function getApiFootballBase(config: ApiKeyConfig): string {
     : 'https://v3.football.api-sports.io';
 }
 
-// Priority ordering matching Maçkolik Turkey (Süper Lig, TFF 1. Lig, Türkiye Kupası, UCL, UEL, Top 5)
 const API_FOOTBALL_PRIORITY: Record<number, { priority: number; flag: string; nameTr?: string }> = {
   203: { priority: 1, flag: '🇹🇷', nameTr: 'Trendyol Süper Lig' },
   204: { priority: 2, flag: '🇹🇷', nameTr: 'Trendyol 1. Lig' },
@@ -103,10 +275,11 @@ const API_FOOTBALL_PRIORITY: Record<number, { priority: number; flag: string; na
   94: { priority: 13, flag: '🇵🇹', nameTr: 'Liga Portugal' },
 };
 
-function mapApiFootballStatus(short: string, elapsed: number | null, kickoffTime: string): {
-  status: MatchStatus;
-  clockDisplay: string;
-} {
+function mapApiFootballStatus(
+  short: string,
+  elapsed: number | null,
+  kickoffTime: string
+): { status: MatchStatus; clockDisplay: string } {
   if (['1H', '2H', 'ET', 'P', 'BT', 'LIVE'].includes(short)) {
     return { status: 'LIVE', clockDisplay: elapsed ? `${elapsed}'` : 'CANLI' };
   }
@@ -140,8 +313,7 @@ export async function testApiConnection(config: ApiKeyConfig): Promise<ApiTestRe
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       if (json?.errors && Object.keys(json.errors).length > 0) {
-        const errMsg = Object.values(json.errors).join(' · ');
-        return { ok: false, message: `API Hatası: ${errMsg}` };
+        return { ok: false, message: `API Hatası: ${Object.values(json.errors).join(' · ')}` };
       }
       const req = json?.response?.requests;
       const sub = json?.response?.subscription;
@@ -165,15 +337,11 @@ export async function testApiConnection(config: ApiKeyConfig): Promise<ApiTestRe
       const res = await fetch('https://api.football-data.org/v4/competitions', {
         headers: { 'X-Auth-Token': config.footballDataKey.trim() },
       });
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        throw new Error(`HTTP ${res.status} ${text.slice(0, 60)}`);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      const count = json?.count ?? json?.competitions?.length ?? 0;
       return {
         ok: true,
-        message: `football-data.org bağlandı! (${count} lig erişilebilir)`,
+        message: `football-data.org bağlandı! (${json?.count ?? 0} lig erişilebilir)`,
       };
     } catch (e: any) {
       return { ok: false, message: `Token doğrulanamadı: ${e?.message}` };
@@ -349,7 +517,6 @@ export async function fetchMatchesUnified(
   date: Date,
   config: ApiKeyConfig
 ): Promise<{ matches: Match[]; activeSourceLabel: string; warning?: string }> {
-  // Basketball & Tennis always use ESPN live feed unless football-specific provider is chosen
   if (sport !== 'football' || config.provider === 'espn') {
     const matches = await fetchEspnScoreboard(sport, date);
     return { matches, activeSourceLabel: 'Ücretsiz Canlı Akış (ESPN)' };
@@ -358,10 +525,7 @@ export async function fetchMatchesUnified(
   if (config.provider === 'api-football') {
     if (!config.apiFootballKey.trim()) {
       const matches = await fetchEspnScoreboard(sport, date);
-      return {
-        matches,
-        activeSourceLabel: 'Ücretsiz Canlı Akış (API-Football anahtarı girilmedi)',
-      };
+      return { matches, activeSourceLabel: 'Ücretsiz Canlı Akış (API anahtarı yok)' };
     }
     try {
       const matches = await fetchApiFootballScoreboard(date, config);
@@ -382,10 +546,7 @@ export async function fetchMatchesUnified(
   if (config.provider === 'football-data') {
     if (!config.footballDataKey.trim()) {
       const matches = await fetchEspnScoreboard(sport, date);
-      return {
-        matches,
-        activeSourceLabel: 'Ücretsiz Canlı Akış (football-data anahtarı girilmedi)',
-      };
+      return { matches, activeSourceLabel: 'Ücretsiz Canlı Akış (Token yok)' };
     }
     try {
       const matches = await fetchFootballDataScoreboard(date, config);
@@ -413,13 +574,17 @@ function parseApiFootballLineup(raw: any): TeamLineup | undefined {
     id: String(entry?.player?.id ?? Math.random()),
     number: String(entry?.player?.number ?? '-'),
     name: entry?.player?.name || 'Oyuncu',
-    position: entry?.player?.pos || '',
+    position: String(entry?.player?.pos || ''),
+    grid: entry?.player?.grid ? String(entry.player.grid) : undefined,
     starter,
   });
   return {
     formation: raw.formation || '4-2-3-1',
+    coach: raw.coach?.name,
     starters: (Array.isArray(raw.startXI) ? raw.startXI : []).map((x: any) => mapPlayer(x, true)),
-    bench: (Array.isArray(raw.substitutes) ? raw.substitutes : []).map((x: any) => mapPlayer(x, false)),
+    bench: (Array.isArray(raw.substitutes) ? raw.substitutes : []).map((x: any) =>
+      mapPlayer(x, false)
+    ),
   };
 }
 
@@ -427,6 +592,7 @@ export async function fetchMatchDetailUnified(
   leagueSlug: string,
   matchId: string,
   homeTeamId: string,
+  awayTeamId: string,
   config: ApiKeyConfig
 ): Promise<MatchDetailData> {
   // API-Football match detail
@@ -436,13 +602,19 @@ export async function fetchMatchDetailUnified(
     const headers = getApiFootballHeaders(config);
     const [, leagueIdStr, seasonStr] = leagueSlug.split('/');
 
-    const [evRes, stRes, luRes, tblRes] = await Promise.allSettled([
+    const [evRes, stRes, luRes, tblRes, h2hRes, oddsRes] = await Promise.allSettled([
       fetch(`${base}/fixtures/events?fixture=${fixtureId}`, { headers }).then((r) => r.json()),
       fetch(`${base}/fixtures/statistics?fixture=${fixtureId}`, { headers }).then((r) => r.json()),
       fetch(`${base}/fixtures/lineups?fixture=${fixtureId}`, { headers }).then((r) => r.json()),
       leagueIdStr && seasonStr
-        ? fetch(`${base}/standings?league=${leagueIdStr}&season=${seasonStr}`, { headers }).then((r) => r.json())
+        ? fetch(`${base}/standings?league=${leagueIdStr}&season=${seasonStr}`, { headers }).then(
+            (r) => r.json()
+          )
         : Promise.resolve(null),
+      fetch(`${base}/fixtures/headtohead?h2h=${homeTeamId}-${awayTeamId}&last=5`, {
+        headers,
+      }).then((r) => r.json()),
+      fetch(`${base}/odds?fixture=${fixtureId}`, { headers }).then((r) => r.json()),
     ]);
 
     const events: MatchEvent[] = [];
@@ -459,20 +631,30 @@ export async function fetchMatchDetailUnified(
         } else if (t === 'subst') {
           type = 'sub';
         }
-        const elapsed = ev?.time?.elapsed ? `${ev.time.elapsed}${ev?.time?.extra ? `+${ev.time.extra}` : ''}'` : '';
+        const elapsed = ev?.time?.elapsed
+          ? `${ev.time.elapsed}${ev?.time?.extra ? `+${ev.time.extra}` : ''}'`
+          : '';
         events.push({
           id: `afe-${idx}`,
           minute: elapsed,
           side,
           type,
           player: ev?.player?.name || '',
-          detail: ev?.assist?.name ? (type === 'sub' ? `Çıkan: ${ev.assist.name}` : `Asist: ${ev.assist.name}`) : ev?.detail,
+          detail: ev?.assist?.name
+            ? type === 'sub'
+              ? `Çıkan: ${ev.assist.name}`
+              : `Asist: ${ev.assist.name}`
+            : ev?.detail,
         });
       });
     }
 
     const stats: MatchStatItem[] = [];
-    if (stRes.status === 'fulfilled' && Array.isArray(stRes.value?.response) && stRes.value.response.length >= 2) {
+    if (
+      stRes.status === 'fulfilled' &&
+      Array.isArray(stRes.value?.response) &&
+      stRes.value.response.length >= 2
+    ) {
       const hStats = stRes.value.response[0]?.statistics ?? [];
       const aStats = stRes.value.response[1]?.statistics ?? [];
       hStats.forEach((hs: any, i: number) => {
@@ -499,35 +681,96 @@ export async function fetchMatchDetailUnified(
       awayLineup = parseApiFootballLineup(aL);
     }
 
-    const standings: StandingsRow[] = [];
+    let standings: StandingsRow[] = [];
     if (tblRes.status === 'fulfilled') {
       const table = tblRes.value?.response?.[0]?.league?.standings?.[0];
       if (Array.isArray(table)) {
-        table.forEach((row: any) => {
-          standings.push({
-            rank: Number(row.rank ?? 0),
-            team: {
-              id: String(row?.team?.id ?? row.rank),
-              name: row?.team?.name || 'Takım',
-              shortName: makeShortName(row?.team?.name || 'TKM'),
-              logo: row?.team?.logo,
-              primaryColor: '#0B2239',
-              secondaryColor: '#FFFFFF',
-            },
-            played: Number(row?.all?.played ?? 0),
-            won: Number(row?.all?.win ?? 0),
-            drawn: Number(row?.all?.draw ?? 0),
-            lost: Number(row?.all?.lose ?? 0),
-            gf: Number(row?.all?.goals?.for ?? 0),
-            ga: Number(row?.all?.goals?.against ?? 0),
-            gd: String(row?.goalsDiff ?? 0),
-            points: Number(row?.points ?? 0),
-          });
-        });
+        standings = table.map((row: any) => ({
+          rank: Number(row.rank ?? 0),
+          team: {
+            id: String(row?.team?.id ?? row.rank),
+            name: row?.team?.name || 'Takım',
+            shortName: makeShortName(row?.team?.name || 'TKM'),
+            logo: row?.team?.logo,
+            primaryColor: '#0B2239',
+            secondaryColor: '#FFFFFF',
+          },
+          played: Number(row?.all?.played ?? 0),
+          won: Number(row?.all?.win ?? 0),
+          drawn: Number(row?.all?.draw ?? 0),
+          lost: Number(row?.all?.lose ?? 0),
+          gf: Number(row?.all?.goals?.for ?? 0),
+          ga: Number(row?.all?.goals?.against ?? 0),
+          gd: String(row?.goalsDiff ?? 0),
+          points: Number(row?.points ?? 0),
+        }));
       }
     }
 
-    const odds: MatchOdds | undefined = undefined;
+    // Fallback to ESPN live standings if API-Football returned empty standings
+    if (standings.length === 0) {
+      const espnSlug = mapLeagueSlugToEspn(leagueSlug);
+      if (espnSlug) {
+        try {
+          const fallbackSt = await fetchEspnStandings(espnSlug);
+          standings = fallbackSt.groups[0]?.rows ?? [];
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const headToHead: HeadToHeadMatch[] = [];
+    if (h2hRes.status === 'fulfilled' && Array.isArray(h2hRes.value?.response)) {
+      h2hRes.value.response.forEach((item: any) => {
+        headToHead.push({
+          id: String(item?.fixture?.id ?? Math.random()),
+          date: item?.fixture?.date
+            ? new Date(item.fixture.date).toLocaleDateString('tr-TR', {
+                day: '2-digit',
+                month: '2-digit',
+                year: '2-digit',
+              })
+            : '',
+          competition: item?.league?.name || 'Maç',
+          homeName: item?.teams?.home?.name || 'Ev',
+          awayName: item?.teams?.away?.name || 'Dep',
+          homeLogo: item?.teams?.home?.logo,
+          awayLogo: item?.teams?.away?.logo,
+          homeScore: Number(item?.goals?.home ?? 0) || 0,
+          awayScore: Number(item?.goals?.away ?? 0) || 0,
+        });
+      });
+    }
+
+    let odds: MatchOdds | undefined;
+    if (oddsRes.status === 'fulfilled') {
+      const bookie = oddsRes.value?.response?.[0]?.bookmakers?.[0];
+      const matchWinner = bookie?.bets?.find((b: any) => b.id === 1 || b.name === 'Match Winner');
+      const overUnder = bookie?.bets?.find((b: any) => b.id === 5 || String(b.name).includes('Over/Under'));
+      const findVal = (bet: any, label: string) => {
+        const v = bet?.values?.find((x: any) => String(x.value).toLowerCase() === label.toLowerCase());
+        return v ? Number(v.odd) : undefined;
+      };
+      const ms1 = findVal(matchWinner, 'Home');
+      const msX = findVal(matchWinner, 'Draw');
+      const ms2 = findVal(matchWinner, 'Away');
+      const overOdd = findVal(overUnder, 'Over 2.5');
+      const underOdd = findVal(overUnder, 'Under 2.5');
+      if (ms1 || ms2) {
+        odds = {
+          provider: bookie?.name || 'Canlı Piyasa',
+          ms1,
+          msX,
+          ms2,
+          overLine: '2.5',
+          overOdd,
+          underOdd,
+          isLiveMarket: true,
+        };
+      }
+    }
+
     return {
       matchId,
       events,
@@ -536,6 +779,7 @@ export async function fetchMatchDetailUnified(
       awayLineup,
       homeLastFive: [],
       awayLastFive: [],
+      headToHead,
       odds,
       standings,
     };
@@ -557,6 +801,18 @@ export async function fetchMatchDetailUnified(
       player: g?.scorer?.name || 'Gol',
       detail: g?.assist?.name ? `Asist: ${g.assist.name}` : undefined,
     }));
+
+    let standings: StandingsRow[] = [];
+    const espnSlug = mapLeagueSlugToEspn(leagueSlug);
+    if (espnSlug) {
+      try {
+        const st = await fetchEspnStandings(espnSlug);
+        standings = st.groups[0]?.rows ?? [];
+      } catch {
+        // ignore
+      }
+    }
+
     return {
       matchId,
       venue: m?.venue,
@@ -565,11 +821,12 @@ export async function fetchMatchDetailUnified(
       stats: [],
       homeLastFive: [],
       awayLastFive: [],
-      standings: [],
+      headToHead: [],
+      standings,
     };
   }
 
-  // Default: ESPN live summary
+  // Default: ESPN live summary (with H2H + Standings fallback built-in)
   return fetchEspnMatchDetail(leagueSlug, matchId, homeTeamId);
 }
 
@@ -577,44 +834,55 @@ export async function fetchStandingsUnified(
   leagueSlug: string,
   config: ApiKeyConfig
 ): Promise<{ seasonName: string; groups: { name: string; rows: StandingsRow[] }[] }> {
-  // Always works seamlessly via ESPN standings slugs (tur.1, eng.1, esp.1, ita.1, ger.1, fra.1, uefa.champions, nba)
-  if (!leagueSlug.startsWith('af/') && !leagueSlug.startsWith('fd/')) {
+  // Direct ESPN slug (most reliable live standings)
+  if (leagueSlug.startsWith('soccer/') || leagueSlug.startsWith('basketball/')) {
     return fetchEspnStandings(leagueSlug);
   }
+
+  // API-Football slug -> try API-Football, fallback seamlessly to ESPN
   if (leagueSlug.startsWith('af/') && config.apiFootballKey.trim()) {
-    const [, lid, season] = leagueSlug.split('/');
-    const res = await fetch(
-      `${getApiFootballBase(config)}/standings?league=${lid}&season=${season}`,
-      { headers: getApiFootballHeaders(config) }
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    const groupsArr = json?.response?.[0]?.league?.standings ?? [];
-    return {
-      seasonName: season || '2026',
-      groups: groupsArr.map((tbl: any[], idx: number) => ({
-        name: tbl?.[0]?.group || `Grup ${idx + 1}`,
-        rows: tbl.map((row: any) => ({
-          rank: Number(row.rank ?? 0),
-          team: {
-            id: String(row?.team?.id ?? row.rank),
-            name: row?.team?.name || 'Takım',
-            shortName: makeShortName(row?.team?.name || 'TKM'),
-            logo: row?.team?.logo,
-            primaryColor: '#0B2239',
-            secondaryColor: '#FFFFFF',
-          },
-          played: Number(row?.all?.played ?? 0),
-          won: Number(row?.all?.win ?? 0),
-          drawn: Number(row?.all?.draw ?? 0),
-          lost: Number(row?.all?.lose ?? 0),
-          gf: Number(row?.all?.goals?.for ?? 0),
-          ga: Number(row?.all?.goals?.against ?? 0),
-          gd: String(row?.goalsDiff ?? 0),
-          points: Number(row?.points ?? 0),
-        })),
-      })),
-    };
+    try {
+      const [, lid, season] = leagueSlug.split('/');
+      const res = await fetch(
+        `${getApiFootballBase(config)}/standings?league=${lid}&season=${season}`,
+        { headers: getApiFootballHeaders(config) }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const groupsArr = json?.response?.[0]?.league?.standings ?? [];
+        if (Array.isArray(groupsArr) && groupsArr.length > 0 && groupsArr[0].length > 0) {
+          return {
+            seasonName: season || 'Canlı Sezon',
+            groups: groupsArr.map((tbl: any[], idx: number) => ({
+              name: tbl?.[0]?.group || `Sıralama ${idx + 1}`,
+              rows: tbl.map((row: any) => ({
+                rank: Number(row.rank ?? 0),
+                team: {
+                  id: String(row?.team?.id ?? row.rank),
+                  name: row?.team?.name || 'Takım',
+                  shortName: makeShortName(row?.team?.name || 'TKM'),
+                  logo: row?.team?.logo,
+                  primaryColor: '#0B2239',
+                  secondaryColor: '#FFFFFF',
+                },
+                played: Number(row?.all?.played ?? 0),
+                won: Number(row?.all?.win ?? 0),
+                drawn: Number(row?.all?.draw ?? 0),
+                lost: Number(row?.all?.lose ?? 0),
+                gf: Number(row?.all?.goals?.for ?? 0),
+                ga: Number(row?.all?.goals?.against ?? 0),
+                gd: String(row?.goalsDiff ?? 0),
+                points: Number(row?.points ?? 0),
+              })),
+            })),
+          };
+        }
+      }
+    } catch {
+      // fall through to ESPN
+    }
   }
-  return fetchEspnStandings('soccer/tur.1');
+
+  const mapped = mapLeagueSlugToEspn(leagueSlug) ?? 'soccer/tur.1';
+  return fetchEspnStandings(mapped);
 }

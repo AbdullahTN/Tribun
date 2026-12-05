@@ -4,7 +4,6 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { CouponSheet } from '../src/components/CouponSheet';
 import { GoalToastBanner } from '../src/components/GoalToastBanner';
 import { useTribunStore } from '../src/store/useTribunStore';
 import { getTheme } from '../src/theme/mackolikTheme';
@@ -56,7 +55,6 @@ export default function RootLayout() {
             />
           </Stack>
           <GoalToastBanner />
-          <CouponSheet />
         </View>
       </QueryClientProvider>
     </SafeAreaProvider>

@@ -11,7 +11,6 @@ export default function TabsLayout() {
   const themeMode = useTribunStore((s) => s.themeMode);
   const theme = getTheme(themeMode);
   const favCount = useTribunStore((s) => s.favoriteMatchIds.length);
-  const slipCount = useTribunStore((s) => s.couponSlip.length);
 
   return (
     <Tabs
@@ -41,26 +40,6 @@ export default function TabsLayout() {
             <Ionicons
               name={focused ? 'football' : 'football-outline'}
               size={22}
-              color={focused ? theme.tabActive : theme.tabInactive}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="bulten"
-        options={{
-          title: 'İddaa',
-          tabBarBadge: slipCount > 0 ? slipCount : undefined,
-          tabBarBadgeStyle: {
-            backgroundColor: theme.green,
-            color: '#FFFFFF',
-            fontSize: 10,
-            fontWeight: '800',
-          },
-          tabBarIcon: ({ focused }) => (
-            <Ionicons
-              name={focused ? 'receipt' : 'receipt-outline'}
-              size={21}
               color={focused ? theme.tabActive : theme.tabInactive}
             />
           ),

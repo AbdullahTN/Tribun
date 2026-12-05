@@ -11,7 +11,7 @@ export interface TeamInfo {
   logo?: string;
   primaryColor: string;
   secondaryColor: string;
-  form?: string[]; // e.g. ['G', 'B', 'M', 'G', 'G']
+  form?: string[];
 }
 
 export interface MatchEvent {
@@ -35,8 +35,9 @@ export interface LineupPlayer {
   id: string;
   number: string;
   name: string;
-  position: string;
+  position: string; // e.g. G, LB, CD-L, CD-R, RB, DM, CM, AM-L, AM, AM-R, F
   formationPlace?: number;
+  grid?: string; // API-Football exact grid e.g. "2:1", "4:3"
   starter: boolean;
   hasGoal?: boolean;
   hasYellow?: boolean;
@@ -47,6 +48,7 @@ export interface LineupPlayer {
 
 export interface TeamLineup {
   formation: string;
+  coach?: string;
   starters: LineupPlayer[];
   bench: LineupPlayer[];
 }
@@ -60,12 +62,23 @@ export interface MatchOdds {
   overOdd?: number;
   underOdd?: number;
   spreadDetail?: string;
+  isLiveMarket?: boolean;
+}
+
+export interface BookmakerOddsRow {
+  platform: 'İddaa' | 'Nesine' | 'Misli' | 'Bilyoner';
+  color: string;
+  ms1: number;
+  msX?: number;
+  ms2: number;
+  over25?: number;
+  under25?: number;
 }
 
 export interface Match {
   id: string;
   sport: SportType;
-  leagueSlug: string; // e.g. 'soccer/tur.1'
+  leagueSlug: string;
   leagueName: string;
   leagueCountry: string;
   leagueFlag: string;
@@ -73,12 +86,12 @@ export interface Match {
   kickoffIso: string;
   kickoffTime: string;
   status: MatchStatus;
-  clockDisplay: string; // "67'", "İY", "MS", "20:00", "Ç3 04:12"
+  clockDisplay: string;
   home: TeamInfo;
   away: TeamInfo;
   homeScore: number;
   awayScore: number;
-  halfTimeScore?: string; // e.g. "İY 1-0"
+  halfTimeScore?: string;
   homeRedCards: number;
   awayRedCards: number;
   periodScores?: { label: string; home: string; away: string }[];
@@ -96,20 +109,16 @@ export interface LastFiveGame {
   isHome: boolean;
 }
 
-export interface MatchDetailData {
-  matchId: string;
-  venue?: string;
-  city?: string;
-  attendance?: number;
-  referee?: string;
-  events: MatchEvent[];
-  stats: MatchStatItem[];
-  homeLineup?: TeamLineup;
-  awayLineup?: TeamLineup;
-  homeLastFive: LastFiveGame[];
-  awayLastFive: LastFiveGame[];
-  odds?: MatchOdds;
-  standings: StandingsRow[];
+export interface HeadToHeadMatch {
+  id: string;
+  date: string;
+  competition: string;
+  homeName: string;
+  awayName: string;
+  homeLogo?: string;
+  awayLogo?: string;
+  homeScore: number;
+  awayScore: number;
 }
 
 export interface StandingsRow {
@@ -125,6 +134,24 @@ export interface StandingsRow {
   points: number;
   note?: string;
   zone?: 'ucl' | 'uel' | 'conf' | 'playoff' | 'relegation';
+  isLivePlaying?: boolean;
+}
+
+export interface MatchDetailData {
+  matchId: string;
+  venue?: string;
+  city?: string;
+  attendance?: number;
+  referee?: string;
+  events: MatchEvent[];
+  stats: MatchStatItem[];
+  homeLineup?: TeamLineup;
+  awayLineup?: TeamLineup;
+  homeLastFive: LastFiveGame[];
+  awayLastFive: LastFiveGame[];
+  headToHead: HeadToHeadMatch[];
+  odds?: MatchOdds;
+  standings: StandingsRow[];
 }
 
 export interface LeagueConfig {
@@ -140,31 +167,11 @@ export interface ChatMessage {
   id: string;
   matchId: string;
   author: string;
-  badge: string;
   teamTag?: string;
   text: string;
   timestamp: string;
   likes: number;
   likedByMe?: boolean;
-}
-
-export interface CouponPick {
-  matchId: string;
-  matchLabel: string;
-  sport: SportType;
-  marketLabel: string;
-  selection: string;
-  odd: number;
-}
-
-export interface PlacedCoupon {
-  id: string;
-  createdAt: string;
-  picks: CouponPick[];
-  stake: number;
-  totalOdd: number;
-  potentialReturn: number;
-  status: 'PENDING' | 'WON' | 'LOST';
 }
 
 export interface UserPrediction {
